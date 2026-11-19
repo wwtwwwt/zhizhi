@@ -433,7 +433,8 @@ html.native-sidebar-blur[data-theme] .sidebar{background:var(--material-surface)
 .conversation-map-canvas.searching .conversation-map-node:not([data-search-match=true]):not([aria-current=location]):not([aria-pressed=true]){opacity:.35}
 .conversation-map-node[data-search-match=true] span{border-color:#527baa;box-shadow:0 0 0 3px var(--highlight)}
 .conversation-map-node.map-search-current span{background:#527baa;outline:2px solid #527baa;outline-offset:3px}
-.conversation-bottom-fade{position:absolute;left:0;right:0;height:28px;z-index:4;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--reading-surface))}
+.conversation-reading{position:relative;flex:1;min-height:0;overflow:hidden}.conversation-reading>.conversation-scroll{height:100%}
+.conversation-bottom-fade{position:absolute;left:0;right:0;bottom:0;height:28px;z-index:4;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--reading-surface) calc(100% - 2px))}
 .conversation-scroll .end-space{height:30px}
 .conversation-map-status{font-size:12px;color:var(--neutral-3,#888888);margin:20px}
 @media(prefers-reduced-motion:reduce){.conversation-map-layer,.conversation-map-panel,.conversation-map-backdrop{transition:none}}

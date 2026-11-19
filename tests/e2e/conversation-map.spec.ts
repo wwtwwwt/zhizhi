@@ -168,6 +168,13 @@ test('map panel opens below topbar, previews dots and navigates root and nested 
   await expect(page.locator('.branch-dialog')).toHaveCount(2);
   await expect(page.locator(`.top-layer [data-message="${noteMessage.id}"]`)).toContainText('深层笔记内容');
   await expect(page.locator('.top-layer .search-jump-highlight')).toHaveAttribute('data-slot', /.+/);
+  // Fractional window sizes and stacked transforms must not leave a seam below the fade.
+  await page.locator('.top-layer').evaluate(element => { (element as HTMLElement).style.height = '601.375px'; });
+  await expect.poll(() => page.locator('.branch-dialog .conversation-reading').evaluateAll(elements => Math.max(...elements.map(element => {
+    const reading = element.getBoundingClientRect(), fade = element.querySelector('.conversation-bottom-fade')!.getBoundingClientRect();
+    return Math.abs(reading.bottom - fade.bottom);
+  })))).toBeLessThan(.05);
+
   await expect(page.locator('.search-jump-highlight')).toHaveCount(0);
   await page.locator('.top-layer').getByRole('button', { name: '主对话', exact: true }).click();
   await expect(page.locator('.branch-dialog')).toHaveCount(0);

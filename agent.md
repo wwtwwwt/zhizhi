@@ -184,3 +184,5 @@ Markdown硬换行仅渲染保留偏移的newline，取消与br重复导致的空
 用量统计验证：28项相关代码检查、1项无截图浏览器检查、TypeScript／生产与Electron主进程构建及macOS桌面smoke通过。仅使用合成配置和本机模拟服务，实际付费供应商用量兼容及Windows界面未实机验证。
 
 2026-11-19：正文底部渐隐改为阅读容器内直接bottom定位，末端2px不透明，移除offsetTop／clientHeight整数测量定位，避免macOS分支缩放及小数尺寸时底边漏出正文。主流与分支共用；类型／生产构建及1项无截图浏览器检查通过，覆盖嵌套分支和小数窗口高度的底边对齐，实际macOS视觉由用户验收。
+
+2026-11-19：围栏代码块统一右上角语言类型，Mermaid／SVG／HTML默认预览且提供眼睛切换源码，其余语言保留代码。共享RichCodeBlock覆盖主流／分支／导入／重构。Mermaid按需加载、strict、禁HTML标签及图内配置、深浅灰阶；SVG净化后以隔离图片展示。HTML净化加无权限sandbox及CSP，禁脚本／外部加载／表单／导航，仅静态预览、内联CSS、data图片；通用安全性htmlPreview默认true自动保存，不新增表。默认replySystem告知Mermaid按需使用，不覆盖自定义提示。2项流式Markdown检查、1项无截图预览／源码／安全开关／深色检查、类型／生产／Electron主进程构建通过，视觉由用户验收。

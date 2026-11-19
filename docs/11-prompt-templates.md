@@ -142,3 +142,5 @@ JSON 语法使用双引号，换行写 `\n`，LaTeX 反斜杠写 `\\`。普通�
 ## 用户个性化覆盖
 
 replySystem支持设置→系统提示词中的全局覆盖，保存在preferences.replySystem。null使用当前JSON默认模板，字符串（含空字符串）直接作为system内容，不做模板变量替换。每次普通回复组装上下文时读取，作用于主对话与所有分支的后续请求；已发出的请求和历史输出保持原样。rewriteSystem与rewriteRequest仍使用独立模板。恢复默认保存null，因此后续默认模板更新也会生效。
+
+默认replySystem告知模型支持Mermaid，并由模型按解释需要选择使用；使用mermaid围栏。SVG／HTML为无脚本、无外部资源的静态围栏预览。用户已自定义的提示词不会被覆盖，恢复默认后可获得此说明。

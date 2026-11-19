@@ -12,7 +12,7 @@ let state: State = { models: [], sessions: [], streams: {}, settings: null, jobs
 const deletedStreams = new Set<string>();
 const listeners = new Set<() => void>();
 export function patch(update: Partial<State>) { state = { ...state, ...update }; listeners.forEach(fn => fn()); }
-export function useAppState() { return useSyncExternalStore(cb => { listeners.add(cb); return () => listeners.delete(cb); }, () => state); }
+export function useAppState() { return useSyncExternalStore(cb => { listeners.add(cb); return () => listeners.delete(cb); }, () => state, () => state); }
 let toastTimer: ReturnType<typeof setTimeout>;
 export function notify(message: string, toastAction?: State['toastAction']) { patch({ toast: message, toastAction }); clearTimeout(toastTimer); toastTimer = setTimeout(() => patch({ toast: '', toastAction: undefined }), toastAction ? 15000 : 4500); }
 export async function reeditQuestion(messageId: string, streamId: string) {

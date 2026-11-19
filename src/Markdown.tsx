@@ -1,3 +1,4 @@
+import { RichCodeBlock } from './RichCodeBlock';
 import { Fragment, createElement, useCallback, useMemo, useState, useRef, useLayoutEffect, memo } from 'react';
 import { nodeTree } from '../shared/markdown';
 import type { Anchor, Ast } from '../shared/types';
@@ -49,7 +50,7 @@ const MarkdownContent = memo(function MarkdownContent({ source, anchors = emptyA
       const content = streaming ? [...text.matchAll(/[\p{Script=Han}]|[^\s\p{Script=Han}]+|\s+/gu)].map(token => <span className="stream-token" key={token.index}>{token[0]}</span>) : text;
       return anchor ? <mark className={anchor.kind === 'note' ? 'note-anchor' : undefined} key={from} data-offset={from} data-branch={anchor.id} data-active={activeBranchId === anchor.id || undefined} tabIndex={0} role="button" aria-label={`打开分支：${anchor.selected_text}`} title="打开追问分支" onMouseEnter={() => onActiveBranch?.(anchor.id)} onMouseLeave={() => onActiveBranch?.(null)} onFocus={() => onActiveBranch?.(anchor.id)} onBlur={() => onActiveBranch?.(null)} onClick={e => { if (window.getSelection()?.toString()) return; e.stopPropagation(); onBranch?.(anchor); }} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onBranch?.(anchor); } }}>{content}</mark> : <span key={from} data-offset={from}>{content}</span>;
     });
-    if (node.type === 'code') return <pre key={key}><code>{parts}</code></pre>;
+    if (node.type === 'code') return <RichCodeBlock key={key} language={node.lang} value={value} streaming={streaming}>{parts}</RichCodeBlock>;
     if (node.type === 'inlineCode') return <code key={key}>{parts}</code>;
     return <Fragment key={key}>{parts}</Fragment>;
   };

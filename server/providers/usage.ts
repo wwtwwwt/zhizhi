@@ -1,0 +1,29 @@
+import type { ApiType } from '../../shared/models';
+import type { TokenUsage } from '../../shared/usage';
+export type UsageStart = () => ((usage:TokenUsage)=>void) | undefined;
+const count=(value:unknown):number|null=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0?value:null;
+export function readUsage(api:ApiType,item:any):TokenUsage|null {
+  const usage=api==='chat'?item.usage:api==='responses'?item.response?.usage:item.message?.usage || item.usage;
+  if(!usage)return null;
+  let input=count(api==='chat'?usage.prompt_tokens:usage.input_tokens);
+  if(api==='messages' && input!==null)input+=(count(usage.cache_creation_input_tokens)??0)+(count(usage.cache_read_input_tokens)??0);
+  const output=count(api==='chat'?usage.completion_tokens:usage.output_tokens);
+  return input===null&&output===null?null:{input,output};
+}
+// Observe the existing stream as it is consumed. No tee, background reader,
+// retained model content or second request is needed.
+export async function trackedRequest(api:ApiType,start:UsageStart|undefined,request:()=>Promise<Response>) {
+  const record=start?.();
+  const response=await request();
+  if(!record || !response.body || !response.headers.get('content-type')?.includes('text/event-stream'))return response;
+  const decoder=new TextDecoder();let buffer='',data:string[]=[];
+  const inspect=()=>{if(data.length){try{const event=data.join('\n');if(event.includes('"usage"')){const usage=readUsage(api,JSON.parse(event));if(usage)record(usage);}}catch{/* malformed protocol is handled by the model transport */}data=[];}};
+  const consume=(text:string)=>{
+    buffer+=text;let pos:number;
+    while((pos=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,pos).replace(/\r$/,'');buffer=buffer.slice(pos+1);if(!line)inspect();else if(line.startsWith('data:'))data.push(line.slice(5).replace(/^ /,''));}
+    // Bound observation even for malformed streams. The original bytes remain intact.
+    if(buffer.length>2*1024*1024 || data.reduce((n,line)=>n+line.length,0)>2*1024*1024){buffer='';data=[];}
+  };
+  const body=response.body.pipeThrough(new TransformStream<Uint8Array,Uint8Array>({transform(chunk,controller){consume(decoder.decode(chunk,{stream:true}));controller.enqueue(chunk);},flush(){consume(decoder.decode()+'\n\n');}}));
+  return new Response(body,{status:response.status,statusText:response.statusText,headers:response.headers});
+}

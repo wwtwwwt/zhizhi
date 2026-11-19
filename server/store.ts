@@ -1,3 +1,4 @@
+import { UsageRegistry, usageSchema } from './usage';
 import { searchConfig } from './search-config';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { mkdirSync, readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
@@ -24,6 +25,7 @@ export class Store {
   db: DatabaseSync;
   models: ModelRegistry;
   secrets: Secrets;
+  usage: UsageRegistry;
   constructor(public dir: string, secretCodec?: SecretCodec) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(join(dir, 'learnhelper.sqlite'));
@@ -33,6 +35,8 @@ export class Store {
     }
     this.db.exec(`CREATE TABLE IF NOT EXISTS folders(id TEXT PRIMARY KEY,name TEXT NOT NULL,parent_id TEXT REFERENCES folders(id) ON DELETE CASCADE,position REAL NOT NULL);
       CREATE TABLE IF NOT EXISTS session_folders(session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,position REAL NOT NULL);`);
+    this.db.exec(usageSchema);
+    this.usage = new UsageRegistry(this);
     this.secrets = new Secrets(dir, secretCodec);
     this.models = new ModelRegistry(this);
     this.tx(() => {
@@ -69,7 +73,7 @@ export class Store {
     this.db.exec('PRAGMA secure_delete=ON');
     try {
       this.tx(()=>{
-        this.run('DELETE FROM sessions'); this.run('DELETE FROM folders'); this.run('DELETE FROM models'); this.run('DELETE FROM settings');
+        this.run('DELETE FROM sessions'); this.run('DELETE FROM folders'); this.run('DELETE FROM models'); this.run('DELETE FROM settings'); this.run('DELETE FROM usage_daily');
         this.secrets.write({});
       });
     } catch(e) { if(oldSecret) writeFileSync(path,oldSecret,{mode:0o600}); throw e; }

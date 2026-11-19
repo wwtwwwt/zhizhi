@@ -30,3 +30,5 @@ CREATE INDEX document_resource_message ON document_resources(message_id);
 
 CREATE TABLE folders(id TEXT PRIMARY KEY,name TEXT NOT NULL,parent_id TEXT REFERENCES folders(id) ON DELETE CASCADE,position REAL NOT NULL);
 CREATE TABLE session_folders(session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,position REAL NOT NULL);
+
+CREATE TABLE usage_daily(day TEXT NOT NULL,model_id TEXT NOT NULL,name TEXT NOT NULL,model TEXT NOT NULL,requests INTEGER NOT NULL DEFAULT 0,reported INTEGER NOT NULL DEFAULT 0,input INTEGER NOT NULL DEFAULT 0,output INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day,model_id));

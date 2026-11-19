@@ -1,0 +1,57 @@
+import { randomUUID } from 'node:crypto';
+import type { Store } from './store';
+import type { ModelConfig } from '../shared/models';
+import { localDay, type TokenUsage, type UsageDay, type UsageModel, type UsageSummary, type UsageTotals } from '../shared/usage';
+
+export const usageSchema = `CREATE TABLE IF NOT EXISTS usage_daily(
+  day TEXT NOT NULL, model_id TEXT NOT NULL, name TEXT NOT NULL, model TEXT NOT NULL,
+  requests INTEGER NOT NULL DEFAULT 0, reported INTEGER NOT NULL DEFAULT 0,
+  input INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(day,model_id)
+);`;
+const empty = ():UsageTotals => ({requests:0,reportedRequests:0,input:0,output:0,total:0});
+export class UsageRegistry {
+  constructor(private store:Store) {}
+  state():{enabled:boolean;epoch:string} {
+    const value=this.store.one("SELECT value_json FROM settings WHERE key='usage-state'");
+    if(value)return JSON.parse(value.value_json);
+    const initial={enabled:true,epoch:randomUUID()};this.save(initial);return initial;
+  }
+  private save(state:{enabled:boolean;epoch:string}) {this.store.run("INSERT INTO settings VALUES('usage-state',?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json",JSON.stringify(state));}
+  setEnabled(enabled:boolean) {
+    return this.store.tx(()=>{
+      const state=this.state();
+      if(!enabled){this.store.run('DELETE FROM usage_daily');this.save({enabled:false,epoch:randomUUID()});}
+      else if(!state.enabled)this.save({enabled:true,epoch:randomUUID()});
+      return {enabled};
+    });
+  }
+  start(model:ModelConfig):((usage:TokenUsage)=>void)|undefined {
+    if(model.provider==='fake')return;
+    const state=this.state();if(!state.enabled)return;
+    const day=localDay();
+    this.store.run(`INSERT INTO usage_daily(day,model_id,name,model,requests) VALUES(?,?,?,?,1)
+      ON CONFLICT(day,model_id) DO UPDATE SET requests=requests+1,name=excluded.name,model=excluded.model`,day,model.id,model.name,model.model);
+    let input=0,output=0,reported=false;
+    return usage=>{
+      const current=this.state();if(!current.enabled || current.epoch!==state.epoch)return;
+      const nextInput=Math.max(input,usage.input ?? 0),nextOutput=Math.max(output,usage.output ?? 0);
+      const hasReport=usage.input!==null || usage.output!==null;
+      if(nextInput===input && nextOutput===output && (reported || !hasReport))return;
+      this.store.run('UPDATE usage_daily SET input=input+?,output=output+?,reported=reported+? WHERE day=? AND model_id=?',nextInput-input,nextOutput-output,!reported&&hasReport?1:0,day,model.id);
+      input=nextInput;output=nextOutput;reported ||= hasReport;
+    };
+  }
+  summary(days:number,today=new Date()):UsageSummary {
+    const enabled=this.state().enabled;
+    const daily:UsageDay[]=Array.from({length:days},(_,index)=>{const date=new Date(today);date.setDate(date.getDate()-days+index+1);return {...empty(),date:localDay(date)};});
+    const dates=new Map(daily.map(day=>[day.date,day])),models=new Map<string,UsageModel>(),totals=empty();
+    for(const row of this.store.all('SELECT * FROM usage_daily WHERE day>=? AND day<=? ORDER BY day',daily[0].date,daily.at(-1)!.date)) {
+      let model=models.get(row.model_id);
+      if(!model){model={...empty(),id:row.model_id,name:row.name,model:row.model};models.set(row.model_id,model);}
+      model.name=row.name;model.model=row.model;
+      for(const value of [totals,dates.get(row.day)!,model]){value.requests+=row.requests;value.reportedRequests+=row.reported;value.input+=row.input;value.output+=row.output;value.total+=row.input+row.output;}
+    }
+    return {enabled,days,totals,daily,models:[...models.values()].sort((a,b)=>b.total-a.total || b.requests-a.requests),activeDays:daily.filter(day=>day.requests>0).length,peak:daily.reduce<UsageDay|null>((peak,day)=>day.total>0&&(!peak || day.total>peak.total)?day:peak,null)};
+  }
+}

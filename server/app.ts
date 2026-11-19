@@ -173,6 +173,15 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
   app.get('/api/updates', (_req,res) => res.json(updates.status()));
   app.post('/api/updates/check', async (req,res) => { const data=z.object({manual:z.boolean().default(false)}).parse(req.body); res.json(await updates.check(data.manual)); });
   app.get('/api/settings/reply-system', (_req, res) => res.json({ defaultPrompt: renderPrompt('replySystem') }));
+  app.get('/api/usage', (req,res)=>{
+    const days=z.coerce.number().refine(value=>[30,90,365].includes(value)).parse(req.query.days || 30);
+    res.set('Cache-Control','no-store').json(store.usage.summary(days));
+  });
+  app.put('/api/usage', (req,res)=>{
+    const data=z.object({enabled:z.boolean(),confirmClear:z.boolean().optional()}).parse(req.body);
+    if(!data.enabled && !data.confirmClear)throw new AppError(400,'CONFIRM_CLEAR_USAGE','关闭统计将删除全部统计数据，请先确认');
+    res.set('Cache-Control','no-store').json(store.usage.setEnabled(data.enabled));
+  });
   app.get('/api/settings', (_req, res) => res.json(store.settings()));
   app.put('/api/settings', async (req, res) => {
     const data = z.object({ readingNavigation:z.enum(['auto','always']).optional(), proxyMode:z.enum(['system','direct']).optional(), externalLinks:z.boolean().optional(), theme: z.enum(['light','dark','system']).optional(), stackDirection: z.enum(['up','left']).optional(), nickname:z.string().trim().min(1).max(40).optional(), fontSize:z.number().int().min(12).max(22).optional(), sendShortcut:z.enum(['enter','mod-enter']).optional(), confirmDeletion:z.boolean().optional(), autoScroll:z.boolean().optional(), showOutline:z.boolean().optional(), blurBackdrop:z.boolean().optional(), sidebarBlur:z.boolean().optional(), replySystem:z.string().max(32000).nullable().optional(), updateNotifications:z.boolean().optional(), fakeDelay: z.number().int().min(0).max(250).optional() }).parse(req.body); if (data.proxyMode) await options.onProxyChange?.(data.proxyMode); res.json(store.saveSettings({ ...store.settings(), ...data }));
@@ -210,9 +219,10 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
       const settings = JSON.parse(g.settings_json);
       const messages = JSON.parse(g.context_json);
       const onReasoning = (text: string) => { reasoning += text; store.run('UPDATE generations SET reasoning_text=? WHERE id=?', reasoning, gid); if (g.target_message_id) store.run('UPDATE messages SET reasoning_text=? WHERE id=?', reasoning, g.target_message_id); send('reasoning', { text }); };
+      const onUsageStart = () => store.usage.start(settings.modelConfig);
       const output = settings.webSearch === 'auto'
-        ? streamAgent({ model: settings.modelConfig, apiKey: store.models.key(settings.modelConfig.id), searchKey: searchConfigForGeneration(settings.searchProvider).key, searchProvider: settings.searchProvider || 'deepseek', messages: store.hydrate(messages), signal: controller.signal, onReasoning, onProgress: progress => send('search-progress', progress), searchEndpoint: options.searchEndpoint })
-        : streamChat({ messages: store.hydrate(messages), settings, apiKey: store.models.key(settings.modelConfig.id), internalToken: options.apiToken, onReasoning, fakeUrl: `http://${address}:${req.socket.localPort}/api/fake/v1/chat/completions`, kind: g.kind, depth, signal: controller.signal });
+        ? streamAgent({ onUsageStart, model: settings.modelConfig, apiKey: store.models.key(settings.modelConfig.id), searchKey: searchConfigForGeneration(settings.searchProvider).key, searchProvider: settings.searchProvider || 'deepseek', messages: store.hydrate(messages), signal: controller.signal, onReasoning, onProgress: progress => send('search-progress', progress), searchEndpoint: options.searchEndpoint })
+        : streamChat({ onUsageStart, messages: store.hydrate(messages), settings, apiKey: store.models.key(settings.modelConfig.id), internalToken: options.apiToken, onReasoning, fakeUrl: `http://${address}:${req.socket.localPort}/api/fake/v1/chat/completions`, kind: g.kind, depth, signal: controller.signal });
       for await (const text of output) {
         if (controller.signal.aborted) break;
         draft += text; send('delta', { text });

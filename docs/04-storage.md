@@ -2,7 +2,7 @@
 
 ## 当前结构
 
-新库直接执行 `server/schema.sql`；当前结构重启直接打开，不重建已有数据。文件夹两张独立表以IF NOT EXISTS创建，保留已有库数据；除此之外不提供旧开发数据库升级或兼容回退。
+新库直接执行 `server/schema.sql`；当前结构重启直接打开，不重建已有数据。文件夹两张独立表及usage_daily统计表以IF NOT EXISTS创建，保留已有库数据；除此之外不提供旧开发数据库升级或兼容回退。
 
 浏览器开发预览默认目录为 `.learnhelper/`，可通过 `LEARNHELPER_DATA_DIR` 覆盖；桌面版使用系统应用数据目录中的zhizhi／zhizhi-development，见[12](12-electron.md)。启用外键、WAL 和 busy_timeout；写入使用短事务，不在事务内等待网络。UUID 不复用，时间使用 UTC ISO 字符串。数据库、WAL／SHM 和 secrets.json 不提交 Git。
 
@@ -10,6 +10,7 @@
 
 | 表 | 职责 |
 |---|---|
+| usage_daily | 日期／模型维度请求数与真实Token聚合，独立于聊天，详见17 |
 | folders／session_folders | 两级分类、会话唯一归属及手动排序，详见14 |
 | sessions | 会话标题、创建及更新时间 |
 | streams | 主／分支对话流，创建时冻结的祖先节点引用 |

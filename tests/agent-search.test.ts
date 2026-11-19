@@ -43,8 +43,8 @@ for (const api of ['chat','responses','messages'] as ApiType[]) test(`${api} loo
   });
   const base=await listen(server);
   try{
-    let output='';for await(const text of streamAgent({model:model(api,base+'/v1'),apiKey:'model-secret',searchKey:'search-secret',messages:[{role:'user',content:[{type:'text',text:'查找资料'},{type:'image_url',image_url:{url:'data:image/png;base64,aGVsbG8='}}]}],signal:new AbortController().signal,onReasoning:()=>{},onProgress:value=>progress.push(value),searchEndpoint:base+'/tools'}))output+=text;
-    expect(output).toContain('已核实的回答');expect(output).toContain('https://example.com/article');expect(bodies).toHaveLength(3);expect(calls).toEqual(['/tools/search','/tools/fetch']);
+    const usageReports:any[][]=[];let output='';for await(const text of streamAgent({onUsageStart:()=>{const reports:any[]=[];usageReports.push(reports);return usage=>reports.push(usage);},model:model(api,base+'/v1'),apiKey:'model-secret',searchKey:'search-secret',messages:[{role:'user',content:[{type:'text',text:'查找资料'},{type:'image_url',image_url:{url:'data:image/png;base64,aGVsbG8='}}]}],signal:new AbortController().signal,onReasoning:()=>{},onProgress:value=>progress.push(value),searchEndpoint:base+'/tools'}))output+=text;
+    expect(output).toContain('已核实的回答');expect(output).toContain('https://example.com/article');expect(bodies).toHaveLength(3);expect(usageReports).toHaveLength(3);if(api!=='chat')expect(usageReports.every(reports=>reports.some(report=>report.input===10)&&reports.some(report=>report.output===10))).toBe(true);expect(calls).toEqual(['/tools/search','/tools/fetch']);
     expect(JSON.stringify(bodies[1])).toContain('搜索摘要');expect(JSON.stringify(bodies[2])).toContain('网页原文');
     expect(progress.at(-1)?.activities.map(item=>item.status)).toEqual(['complete','complete']);
     expect(JSON.stringify(bodies)).not.toContain('search-secret');

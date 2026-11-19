@@ -1,0 +1,80 @@
+import {expect,test} from 'vitest';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createServer} from 'node:http';
+import {randomUUID} from 'node:crypto';
+import {Store} from '../server/store';
+import {createApp} from '../server/app';
+import {readUsage,trackedRequest} from '../server/providers/usage';
+import {formatTokens,localDay} from '../shared/usage';
+import {readSSE} from '../shared/sse';
+const model={id:'m',name:'测试模型',provider:'openai' as const,model:'test/model',baseUrl:'https://example.com/v1',parameters:[],supportsImages:false};
+const setup=()=>{const dir=mkdtempSync(join(tmpdir(),'zhizhi-usage-')),store=new Store(dir);return {store,close:()=>{store.db.close();rmSync(dir,{recursive:true,force:true});}};};
+
+test('usage normalizes three protocols, includes cached input once, rejects invalid counters and never invents tokens',()=>{
+ expect(readUsage('chat',{usage:{prompt_tokens:100,completion_tokens:20,total_tokens:120,prompt_tokens_details:{cached_tokens:40}}})).toEqual({input:100,output:20});
+ expect(readUsage('responses',{type:'response.incomplete',response:{usage:{input_tokens:100,output_tokens:30,output_tokens_details:{reasoning_tokens:10}}}})).toEqual({input:100,output:30});
+ expect(readUsage('messages',{message:{usage:{input_tokens:10,cache_creation_input_tokens:20,cache_read_input_tokens:30,output_tokens:0}}})).toEqual({input:60,output:0});
+ expect(readUsage('messages',{usage:{output_tokens:50}})).toEqual({input:null,output:50});
+ expect(readUsage('chat',{usage:{prompt_tokens:-1,completion_tokens:'20'}})).toBeNull();expect(readUsage('chat',{})).toBeNull();
+ expect(formatTokens(0)).toBe('0K');expect(formatTokens(1)).toBe('0.001K');expect(formatTokens(1250)).toBe('1.25K');expect(formatTokens(1200000)).toBe('1.2M');
+});
+test('daily aggregates survive restart, retain after model/chat deletion, de-duplicate cumulative reports and reject old callbacks after disable',()=>{
+ const env=setup();let store=env.store;
+ try{
+  expect(store.usage.summary(30).enabled).toBe(true);
+  expect(store.usage.start({...model,provider:'fake'})).toBeUndefined();
+  const record=store.usage.start(model)!;record({input:100,output:0});record({input:null,output:50});record({input:100,output:50});record({input:5,output:20});
+  store.usage.start(model); // one sent request without provider usage
+  let summary=store.usage.summary(30);expect(summary.totals).toEqual({requests:2,reportedRequests:1,input:100,output:50,total:150});expect(summary.activeDays).toBe(1);expect(summary.peak?.date).toBe(localDay());
+  store.db.close();store=new Store(env.store.dir);expect(store.usage.summary(30).totals.total).toBe(150);
+  const inFlight=store.usage.start(model)!;
+  store.usage.setEnabled(false);expect(store.usage.summary(30).totals.requests).toBe(0);expect(store.usage.start(model)).toBeUndefined();
+  store.usage.setEnabled(true);inFlight({input:1000,output:1000});expect(store.usage.summary(30).totals.requests).toBe(0);
+  store.usage.start({...model,name:'改名'})!({input:20,output:10});expect(store.usage.summary(365).models[0].name).toBe('改名');
+  store.clearData();expect(store.usage.summary(30).totals.total).toBe(0);expect(store.usage.state().enabled).toBe(true);
+ }finally{store.db.close();rmSync(env.store.dir,{recursive:true,force:true});}
+});
+test('stream observation preserves original chunks and handles fragmented metadata without buffering the answer or adding requests',async()=>{
+ const events='data: {"choices":[{"delta":{"content":"中文回答"}}]}\r\n\r\ndata: {"usage":{"prompt_tokens":321,"completion_tokens":15},"choices":[]}\n\ndata: [DONE]\n\n';
+ const bytes=new TextEncoder().encode(events),reports:any[]=[];let starts=0;
+ const response=await trackedRequest('chat',()=>{starts++;return usage=>reports.push(usage);},async()=>new Response(new ReadableStream({start(controller){for(let i=0;i<bytes.length;i+=3)controller.enqueue(bytes.slice(i,i+3));controller.close();}}),{headers:{'content-type':'text/event-stream'}}));
+ expect(await response.text()).toBe(events);expect(starts).toBe(1);expect(reports).toEqual([{input:321,output:15}]);
+});
+test('real generation requests count usage, failed HTTP counts requests, checks are excluded and disabling requires confirmation',async()=>{
+ const {store,close}=setup();let calls=0,fail=false;
+ const server=createServer(createApp(store,{networkRequest:async(_input,init)=>{
+  calls++;const body=JSON.parse(String(init?.body));
+  if(fail)return new Response('',{status:503});
+  const usage=body.stream_options?.include_usage ? 'data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20}}\n\n' : '';
+  return new Response('data: {"choices":[{"delta":{"content":"回答"}}]}\n\n'+usage+'data: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}});
+ }}).app);
+ await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${(server.address() as {port:number}).port}/api`;
+ const send=async(path:string,method='GET',data?:unknown)=>fetch(base+path,{method,headers:{'content-type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)});
+ try{
+  const m=await(await send('/models','POST',{...model,id:undefined,apiKey:'synthetic-key'})).json();
+  expect(m.id,JSON.stringify(m)).toBeTruthy();
+  const session=await(await send('/sessions','POST',{})).json();
+  const run=async()=>{const generation=await(await send(`/streams/${session.root_stream_id}/messages`,'POST',{text:'问题',modelId:m.id,requestId:randomUUID()})).json();expect(generation.generationId,JSON.stringify(generation)).toBeTruthy();const response=await send(`/generations/${generation.generationId}/events`);for await(const _ of readSSE(response.body!)){};};
+  await run();expect(store.usage.summary(30).totals).toMatchObject({requests:1,input:100,output:20,reportedRequests:1});
+  fail=true;await run();expect(store.usage.summary(30).totals.requests).toBe(2);expect(calls).toBe(2);
+  fail=false;expect((await send('/models/check','POST',{baseUrl:model.baseUrl,apiType:'chat',apiKey:'synthetic-key',model:model.model})).status).toBe(200);expect(store.usage.summary(30).totals.requests).toBe(2);
+  await send(`/sessions/${session.id}`,'DELETE');await send(`/models/${m.id}`,'DELETE');expect(store.usage.summary(30).totals.total).toBe(120);
+  expect((await send('/usage','PUT',{enabled:false})).status).toBe(400);expect(store.usage.state().enabled).toBe(true);
+  expect((await send('/usage','PUT',{enabled:false,confirmClear:true})).status).toBe(200);expect(store.usage.summary(365).models).toHaveLength(0);
+  expect((await send('/usage?days=999')).status).toBe(400);
+ }finally{server.closeAllConnections();await new Promise<void>(r=>server.close(()=>r()));close();}
+});
+
+test('date windows zero-fill days, exclude older data and aggregate model snapshots independently',()=>{
+ const {store,close}=setup();
+ try{
+  store.run("INSERT INTO usage_daily VALUES('2026-11-19','m','新名称','test',2,2,1000,200)");
+  store.run("INSERT INTO usage_daily VALUES('2026-11-18','m','旧名称','test',1,1,500,100)");
+  store.run("INSERT INTO usage_daily VALUES('2026-09-01','older','早期模型','old',1,1,10000,0)");
+  const today=new Date(2026,10,19,12),monthly=store.usage.summary(30,today);
+  expect(monthly.daily).toHaveLength(30);expect(monthly.activeDays).toBe(2);expect(monthly.totals.total).toBe(1800);expect(monthly.models[0].name).toBe('新名称');expect(monthly.models[0].requests).toBe(3);expect(monthly.peak?.date).toBe('2026-11-19');
+  expect(store.usage.summary(90,today).totals.total).toBe(11800);
+ }finally{close();}
+});

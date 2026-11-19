@@ -1,3 +1,4 @@
+import { trackedRequest, type UsageStart } from './usage';
 import { networkFetch as fetch } from '../network';
 import { streamText, isStepCount, type ModelMessage } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
@@ -10,7 +11,7 @@ import { createSearchTools } from '../web-search';
 import { renderPrompt } from '../prompts';
 import { AppError } from '../store';
 
-export async function* streamAgent(options: { model: ModelConfig; apiKey: string; searchKey: string; searchProvider?: SearchProvider; messages: ChatMessage[]; signal: AbortSignal; onReasoning: (text: string) => void; onProgress: (value: SearchProgress) => void; searchEndpoint?: string }) {
+export async function* streamAgent(options: { onUsageStart?:UsageStart; model: ModelConfig; apiKey: string; searchKey: string; searchProvider?: SearchProvider; messages: ChatMessage[]; signal: AbortSignal; onReasoning: (text: string) => void; onProgress: (value: SearchProgress) => void; searchEndpoint?: string }) {
   const { model } = options;
   const api = model.apiType || 'chat', base = model.baseUrl.replace(/\/+$/, '');
   const signal = AbortSignal.any([options.signal, AbortSignal.timeout(180_000)]);
@@ -28,6 +29,7 @@ export async function* streamAgent(options: { model: ModelConfig; apiKey: string
     Object.assign(body, extra);
     if (api === 'chat') {
       delete body.max_completion_tokens; delete body.max_tokens;
+      if(options.onUsageStart)body.stream_options={...body.stream_options,include_usage:true};
       body[parameters.max_completion_tokens !== undefined ? 'max_completion_tokens' : 'max_tokens'] = budget.output;
     }
     if (api === 'responses') { body.store = false; body.include = [...new Set([...(body.include || []), 'reasoning.encrypted_content'])]; }
@@ -39,7 +41,7 @@ export async function* streamAgent(options: { model: ModelConfig; apiKey: string
       return value;
     });
     if (Buffer.byteLength(wire) > 16 * 1024 * 1024 || estimateText(estimate) + images * 1536 + budget.output > budget.limit) throw new AppError(400, 'CONTEXT_TOO_LARGE', '联网资料组装后超过模型上下文预算，请缩小查询范围');
-    return fetch(input, { ...init, body: wire, redirect: 'error', signal: AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])]) });
+    return trackedRequest(api,options.onUsageStart,()=>fetch(input, { ...init, body: wire, redirect: 'error', signal: AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])]) }));
   };
   const openai = createOpenAI({ apiKey: options.apiKey || 'local', baseURL: base, fetch: transport });
   const compatible = createOpenAICompatible({ name: 'compatible', apiKey: options.apiKey || 'local', baseURL: base, fetch: transport });

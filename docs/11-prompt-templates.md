@@ -137,7 +137,7 @@ JSON 语法使用双引号，换行写 `\n`，LaTeX 反斜杠写 `\\`。普通�
 
 `fake.json.reasoning` 是模拟端点通过 reasoning_content 输出的固定摘要，不发送给真实模型，也不参与后续上下文。固定正文按 reply／branch／rewrite 和深度选择 fixture。模型 reasoning_effort、temperature、max_tokens 等是请求参数，不是自然语言模板；context_length 仅用于本地预算。
 
-InkToMd 是文档转换 API，不存在本项目维护的转换模型提示词。联网模板为webSearchSystem、webSearchTool、webReadTool，均在context.json维护：前者仅在自动模式追加到原系统消息之前，说明按需查询、不可信网页和真实来源引用；后两者分别是搜索与分页网页读取的工具描述，无变量。关闭联网不发送这三个模板。没有自动标题生成、知识画像或自动测验的隐藏提示词。
+论文导入直接读取arXiv官方HTML，不调用转换模型，不存在转换提示词。联网模板为webSearchSystem、webSearchTool、webReadTool，均在context.json维护：前者仅在自动模式追加到原系统消息之前，说明按需查询、不可信网页和真实来源引用；后两者分别是搜索与分页网页读取的工具描述，无变量。关闭联网不发送这三个模板。没有自动标题生成、知识画像或自动测验的隐藏提示词。
 
 ## 用户个性化覆盖
 

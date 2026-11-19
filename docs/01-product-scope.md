@@ -38,7 +38,7 @@ Markdown 标题层级、版本关系与分支层级互相独立。上下文中�
 - 用户与 AI 定稿消息共用分块、选区、编辑、插块、版本及删除操作；非图片块有分支即可重新解释，包括导入文档中的文字块。
 - 递归追问、笔记、原文高亮及分支摘要；祖先路径上下文冻结。
 - 多模型管理、Chat Completions／Responses／Anthropic Messages接入、Claude Code／Codex显式API配置导入、分步添加与连接检测、固定模拟模型、图文附件、思考摘要展示。
-- Markdown 文件与 InkToMd 论文链接导入。
+- Markdown 文件与 arXiv 官方 HTML 论文导入（支持编号、DOI及官方链接）。
 - 两栏设置、通用偏好、本地数据统计与全量清除。
 
 ## 边界

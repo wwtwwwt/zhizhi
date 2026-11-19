@@ -125,7 +125,7 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
   app.post('/api/documents/paper', async (req,res) => {
     const {url} = z.object({url:z.string().trim().min(1).max(2000)}).parse(req.body);
     const abort = new AbortController(); const close = () => { if (!res.writableEnded) abort.abort(); }; res.once('close',close);
-    try { const document = await convertPaper(url,options.paperEndpoint,abort.signal,store.settings().paperImportMode); if (!abort.signal.aborted) res.json(importDocument(store,document)); }
+    try { const document = await convertPaper(url,options.paperEndpoint,abort.signal); if (!abort.signal.aborted) res.json(importDocument(store,document)); }
     finally { res.off('close',close); }
   });
   app.get('/api/document-resources/:id', (req,res) => {
@@ -175,7 +175,7 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
   app.get('/api/settings/reply-system', (_req, res) => res.json({ defaultPrompt: renderPrompt('replySystem') }));
   app.get('/api/settings', (_req, res) => res.json(store.settings()));
   app.put('/api/settings', async (req, res) => {
-    const data = z.object({ paperImportMode:z.enum(['arxiv','inktomd']).optional(), readingNavigation:z.enum(['auto','always']).optional(), proxyMode:z.enum(['system','direct']).optional(), externalLinks:z.boolean().optional(), theme: z.enum(['light','dark','system']).optional(), stackDirection: z.enum(['up','left']).optional(), nickname:z.string().trim().min(1).max(40).optional(), fontSize:z.number().int().min(12).max(22).optional(), sendShortcut:z.enum(['enter','mod-enter']).optional(), confirmDeletion:z.boolean().optional(), autoScroll:z.boolean().optional(), showOutline:z.boolean().optional(), blurBackdrop:z.boolean().optional(), sidebarBlur:z.boolean().optional(), replySystem:z.string().max(32000).nullable().optional(), updateNotifications:z.boolean().optional(), fakeDelay: z.number().int().min(0).max(250).optional() }).parse(req.body); if (data.proxyMode) await options.onProxyChange?.(data.proxyMode); res.json(store.saveSettings({ ...store.settings(), ...data }));
+    const data = z.object({ readingNavigation:z.enum(['auto','always']).optional(), proxyMode:z.enum(['system','direct']).optional(), externalLinks:z.boolean().optional(), theme: z.enum(['light','dark','system']).optional(), stackDirection: z.enum(['up','left']).optional(), nickname:z.string().trim().min(1).max(40).optional(), fontSize:z.number().int().min(12).max(22).optional(), sendShortcut:z.enum(['enter','mod-enter']).optional(), confirmDeletion:z.boolean().optional(), autoScroll:z.boolean().optional(), showOutline:z.boolean().optional(), blurBackdrop:z.boolean().optional(), sidebarBlur:z.boolean().optional(), replySystem:z.string().max(32000).nullable().optional(), updateNotifications:z.boolean().optional(), fakeDelay: z.number().int().min(0).max(250).optional() }).parse(req.body); if (data.proxyMode) await options.onProxyChange?.(data.proxyMode); res.json(store.saveSettings({ ...store.settings(), ...data }));
   });
   app.post('/api/fake/v1/chat/completions', async (req, res) => {
     const d = z.object({ messages: z.array(z.object({ role: z.string(), content: z.union([z.string(), z.array(z.unknown())]) })), stream: z.literal(true), __fake: z.object({ kind: z.enum(['reply','branch','rewrite']), depth: z.number().int().min(0).max(500), delay: z.number().min(0).max(250), failure: z.enum(['error','disconnect']).optional() }) }).parse(req.body);

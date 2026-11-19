@@ -20,7 +20,7 @@ const inline = (value: string) => value.replace(/\s+/g,' ').trim();
 export function extractArxiv(html: string, url: string): DocumentImport {
   const dom = parseDocument(html);
   const article = find(dom, node => tag(node) === 'article' && has(node,'ltx_document'));
-  if (!article) throw new AppError(502,'NO_HTML','未找到 arXiv HTML 全文，请在设置中切换为 InkToMd 转换，或转换为 Markdown 后导入');
+  if (!article) throw new AppError(502,'NO_HTML','未找到 arXiv HTML 全文，请先转换为 Markdown 后导入');
   const titleNode = find(article,node => /^h[1-6]$/.test(tag(node)) && has(node,'ltx_title_document')) || find(article,node=>tag(node)==='h1');
   const title = inline(titleNode ? text(titleNode) : '') || 'arXiv 论文';
   const safeUrl = (value: string, image = false) => {
@@ -120,10 +120,10 @@ export async function fetchArxiv(url: string, signal?: AbortSignal, endpoint?: s
       if (next.protocol !== 'https:' || next.hostname !== 'arxiv.org' || next.port || next.username || next.password || !next.pathname.startsWith('/html/')) throw new Error('redirect');
       target = next.href;
     }
-  } catch { throw new AppError(502,'PAPER_FETCH_FAILED',combined.aborted ? '论文获取已取消或超时' : '无法获取 arXiv HTML 全文，请检查网络或代理，或切换导入方式'); }
+  } catch { throw new AppError(502,'PAPER_FETCH_FAILED',combined.aborted ? '论文获取已取消或超时' : '无法获取 arXiv HTML 全文，请检查网络或代理'); }
   if (!response) throw new AppError(502,'NO_HTML','arXiv 没有返回正文');
-  if (!response.ok) { await response.body?.cancel();throw new AppError(502,response.status===404 ? 'NO_HTML' : 'PAPER_FETCH_FAILED',response.status===404 ? '此论文没有可用的 arXiv HTML 全文，请在设置中切换为 InkToMd 转换' : `arXiv 返回 ${response.status}，请稍后再试`); }
-  if (!response.headers.get('content-type')?.includes('text/html')) { await response.body?.cancel();throw new AppError(502,'NO_HTML','arXiv 未返回 HTML 全文，请在设置中切换为 InkToMd 转换'); }
+  if (!response.ok) { await response.body?.cancel();throw new AppError(502,response.status===404 ? 'NO_HTML' : 'PAPER_FETCH_FAILED',response.status===404 ? '此论文没有可用的 arXiv HTML 全文，请先转换为 Markdown 后导入' : `arXiv 返回 ${response.status}，请稍后再试`); }
+  if (!response.headers.get('content-type')?.includes('text/html')) { await response.body?.cancel();throw new AppError(502,'NO_HTML','arXiv 未返回 HTML 全文，请先转换为 Markdown 后导入'); }
   const reader=response.body?.getReader();if(!reader)throw new AppError(502,'NO_HTML','arXiv 没有返回正文');
   const chunks:Uint8Array[]=[];let size=0;
   try { while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>12*1024*1024)throw new AppError(502,'PAPER_TOO_LARGE','论文 HTML 超过 12 MiB');chunks.push(value);} }

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Store } from '../server/store';
 import { createApp } from '../server/app';
-import { convertPaper, importDocument, paperUrl } from '../server/documents';
+import { importDocument } from '../server/documents';
 import { nodeTree, splitMarkdown } from '../shared/markdown';
 import { withoutImages } from '../shared/documents';
 
@@ -48,31 +48,14 @@ test('document imports are atomic, keep resources across reload and omit images 
   } finally {store.db.close();rmSync(dir,{recursive:true,force:true});}
 });
 
-test('paper URL conversion uses full text, preserves relative images, normalizes references and surfaces converter failures without empty sessions',async()=>{
-  const dir=mkdtempSync(join(tmpdir(),'learn-paper-')),store=new Store(dir);const targets:string[]=[];
-  const converter=createServer(async(req,res)=>{
-    let body='';for await(const c of req)body+=c;const {url}=JSON.parse(body);targets.push(url);
-    res.setHeader('Content-Type','application/json');
-    if(url.includes('fail.example')){res.writeHead(429);res.end('{}');return;}
-    if(url.endsWith('/pdf/9999.00001')){res.end(JSON.stringify({markdown:'# PDF 全文\n\n完整正文。'}));return;}
-    if(url.endsWith('9999.00001')){res.writeHead(404);res.end('{}');return;}
-    res.end(JSON.stringify({markdown:'##### Report Issue\n\n# 测试论文\n\n正文\n\n![Figure][fig]\n\n[fig]: 1706.03762/Figures/chart.png\n\n## Instructions for reporting errors\n\n非正文'}));
-  });
-  store.saveSettings({...store.settings(),paperImportMode:'inktomd'});
-  const endpoint=await listen(converter),server=createServer(createApp(store,{paperEndpoint:endpoint+'/convert-url'}).app),base=await listen(server);
-  const post=(url:string)=>fetch(base+'/api/documents/paper',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
-  try {
-    const response=await post('https://arxiv.org/abs/1706.03762');expect(response.status).toBe(200);const session=await response.json();const message=store.stream(session.root_stream_id).messages[0];
-    expect(targets).toEqual(['https://arxiv.org/html/1706.03762']);expect(message.document_name).toBe('测试论文.md');expect(message.content_markdown).not.toContain('Report Issue');expect(message.content_markdown).not.toContain('非正文');
-    expect(message.slots.find(s=>s.node.block_type==='image')?.node.markdown).toContain('https://arxiv.org/html/1706.03762/Figures/chart.png');
-    expect(JSON.stringify(store.context(session.root_stream_id))).not.toContain('chart.png');
-    expect(paperUrl('arXiv:1706.03762v7')).toBe('https://arxiv.org/html/1706.03762v7');expect(paperUrl('https://arxiv.org/pdf/hep-th/9901001.pdf')).toBe('https://arxiv.org/html/hep-th/9901001');
-    const failed=await post('https://fail.example/paper');expect(failed.status).toBe(502);expect((await failed.json()).error.message).toContain('上限');expect(store.sessions()).toHaveLength(1);
-    const fallback=await post('9999.00001');expect(fallback.status).toBe(200);const pdf=await fallback.json();expect(store.stream(pdf.root_stream_id).messages[0].document_name).toBe('PDF 全文.md');expect(targets.slice(-2)).toEqual(['https://arxiv.org/html/9999.00001','https://arxiv.org/pdf/9999.00001']);
-    const resourceResponse=await fetch(base+'/api/documents/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'图.md',markdown:'![图](x.png)',resources:[{path:'x.png',data:png}]})});expect(resourceResponse.status).toBe(200);
-    const resource=store.all('SELECT id FROM document_resources')[0];const image=await fetch(`${base}/api/document-resources/${resource.id}`);expect(image.headers.get('content-type')).toContain('image/png');expect(Buffer.from(await image.arrayBuffer()).toString('base64')).toBe(png);
-    expect(()=>importDocument(store,{name:'bad.md',markdown:'![x](javascript:alert)',resources:[]})).toThrow('协议');
-  } finally {await close(server);await close(converter);store.db.close();rmSync(dir,{recursive:true,force:true});}
+test('document resource API serves imported images and rejects unsafe image protocols',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'zhizhi-document-resource-')),store=new Store(dir),server=createServer(createApp(store).app),base=await listen(server);
+ try {
+  const response=await fetch(base+'/api/documents/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'图.md',markdown:'![图](x.png)',resources:[{path:'x.png',data:png}]})});expect(response.status).toBe(200);
+  const resource=store.all('SELECT id FROM document_resources')[0];const image=await fetch(`${base}/api/document-resources/${resource.id}`);expect(image.headers.get('content-type')).toContain('image/png');expect(Buffer.from(await image.arrayBuffer()).toString('base64')).toBe(png);
+  expect(()=>importDocument(store,{name:'bad.md',markdown:'![x](javascript:alert)',resources:[]})).toThrow('协议');
+  expect(()=>importDocument(store,{name:'bad.md',markdown:'![x](data:image/png;base64...)',resources:[]})).toThrow('内嵌图片');
+ }finally{await close(server);store.db.close();rmSync(dir,{recursive:true,force:true});}
 });
 
 test('HTML document images resolve local resources and never enter model context', () => {
@@ -85,18 +68,4 @@ test('HTML document images resolve local resources and never enter model context
     expect(message.slots.some(s=>s.node.selection_text==='Author∗')).toBe(true);
     expect(withoutImages(message.content_markdown)).not.toContain('/api/document-resources/');
   } finally {store.db.close();rmSync(dir,{recursive:true,force:true});}
-});
-
-
-test('paper converter truncated inline logo does not reject valid body figures; normal imports remain strict',async()=>{
-  const converter=createServer((_req,res)=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify({markdown:'# Paper\n\n正文\n\n![Figure](2509.16865v1/figure/framework.png)\n\n![[LOGO]](data:image/png;base64...)\n\n![icon](data:image/png;base64,…)'}));});
-  const endpoint=await listen(converter),dir=mkdtempSync(join(tmpdir(),'learn-paper-logo-')),store=new Store(dir);
-  try{
-    const doc=await convertPaper('http://arxiv.org/pdf/2509.16865v1',endpoint,undefined,'inktomd');
-    expect(doc.markdown).not.toContain('data:image');expect(doc.markdown).toContain('[LOGO]');
-    const result=importDocument(store,doc),message=store.stream(result.root_stream_id).messages[0];
-    expect(message.slots.filter(s=>s.node.block_type==='image')).toHaveLength(1);
-    expect(message.content_markdown).toContain('https://arxiv.org/html/2509.16865v1/figure/framework.png');
-    expect(()=>importDocument(store,{name:'bad.md',markdown:'![x](data:image/png;base64...)',resources:[]})).toThrow('内嵌图片');
-  }finally{await close(converter);store.db.close();rmSync(dir,{recursive:true,force:true});}
 });

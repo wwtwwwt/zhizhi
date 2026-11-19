@@ -782,7 +782,7 @@ test('unified import uses native folder images, offers conversion and matches as
   });
   await page.goto('/');await page.getByRole('button',{name:'新的对话',exact:true}).click();await page.getByRole('button',{name:'导入文档',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'导入文档',exact:true});
-  await expect(dialog.getByRole('link',{name:'前往转换'})).toHaveAttribute('href','https://www.inktomd.com/');
+  await expect(dialog.getByRole('link',{name:'前往转换'})).toHaveAttribute('href','https://mineru.net/OpenSourceTools/Extractor');
   await expect(dialog.getByRole('button',{name:'选择文件夹',exact:true})).toHaveCount(0);
   await dialog.getByRole('button',{name:'选择 Markdown 文件',exact:true}).click();await expect(dialog).toContainText('native.md');
   await dialog.getByRole('button',{name:'导入 Markdown',exact:true}).click();await expect(dialog).toHaveCount(0);

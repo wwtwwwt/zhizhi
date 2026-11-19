@@ -1,6 +1,6 @@
 import {expect,test} from 'vitest';
 import {extractArxiv,fetchArxiv} from '../server/arxiv';
-import {convertPaper,importDocument} from '../server/documents';
+import {convertPaper,importDocument,paperUrl} from '../server/documents';
 import {withNetwork} from '../server/network';
 import {nodeTree,splitMarkdown} from '../shared/markdown';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -38,21 +38,29 @@ test('direct mode requests only official HTML and never calls a converter or PDF
  const calls:string[]=[];const request:typeof fetch=async(input,init)=>{calls.push(String(input));expect(init?.method).toBeUndefined();return new Response(html,{headers:{'content-type':'text/html'}});};
  const doc=await withNetwork(request,()=>convertPaper('http://arxiv.org/pdf/2509.16865v1'));expect(calls).toEqual([url]);expect(doc.sourceUrl).toBe('http://arxiv.org/pdf/2509.16865v1');
  await expect(convertPaper('https://example.com/paper')).rejects.toThrow('仅支持 arXiv');
- await expect(withNetwork(async()=>new Response('',{status:404}),()=>fetchArxiv(url))).rejects.toThrow('InkToMd');
+ await expect(withNetwork(async()=>new Response('',{status:404}),()=>fetchArxiv(url))).rejects.toThrow('Markdown');
  await expect(withNetwork(async()=>new Response('PDF',{headers:{'content-type':'application/pdf'}}),()=>fetchArxiv(url))).rejects.toThrow('HTML');
  expect(()=>extractArxiv('<body>abstract only</body>',url)).toThrow('未找到');
 });
-test('paper import mode is persisted and dispatches to either direct HTML or legacy InkToMd',async()=>{
- const dir=mkdtempSync(join(tmpdir(),'zhizhi-paper-mode-')),store=new Store(dir),calls:{url:string;method?:string}[]=[];
- const server=createServer(createApp(store,{networkRequest:async(input,init)=>{calls.push({url:String(input),method:init?.method});return init?.method==='POST'?Response.json({markdown:'# Legacy\n\nBody'}):new Response(html,{headers:{'content-type':'text/html'}});}}).app);
+test('paper endpoint imports arxiv DOI via official HTML and fails without creating empty sessions',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'zhizhi-paper-')),store=new Store(dir),calls:string[]=[];
+ const server=createServer(createApp(store,{networkRequest:async input=>{calls.push(String(input));return String(input).endsWith('2608.23354')?new Response('',{status:404}):new Response(html,{headers:{'content-type':'text/html'}});}}).app);
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const base=`http://127.0.0.1:${(server.address() as {port:number}).port}/api`;
- const send=(path:string,method:string,body:unknown)=>fetch(base+path,{method,headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+ const send=(value:string)=>fetch(base+'/documents/paper',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:value})});
  try{
- expect(store.settings().paperImportMode).toBe('arxiv');expect((await send('/documents/paper','POST',{url:'2509.16865v1'})).status).toBe(200);expect(calls[0]).toEqual({url,method:undefined});
- expect((await send('/settings','PUT',{paperImportMode:'inktomd'})).status).toBe(200);expect(store.settings().paperImportMode).toBe('inktomd');
- expect((await send('/documents/paper','POST',{url:'2509.16865v1'})).status).toBe(200);expect(calls[1]).toEqual({url:'https://www.inktomd.com/api/convert-url',method:'POST'});
- expect((await send('/settings','PUT',{paperImportMode:'bad'})).status).toBe(400);
+  expect((await send('10.48550/arXiv.2608.23353')).status).toBe(200);expect(calls).toEqual(['https://arxiv.org/html/2608.23353']);
+  expect((await send('arXiv:2608.23354')).status).toBe(502);expect(store.sessions()).toHaveLength(1);expect(calls).toHaveLength(2);
+  expect((await send('https://example.com/paper')).status).toBe(400);expect(calls).toHaveLength(2);
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));store.db.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('arxiv IDs, DOI and official URL variants normalize locally while invalid or foreign inputs are rejected',()=>{
+ const inputs=['2608.23353',' arXiv:2608.23353 ','arxiv: 2608.23353','10.48550/arXiv.2608.23353','doi:10.48550/arXiv.2608.23353','https://doi.org/10.48550/arXiv.2608.23353','http://dx.doi.org/10.48550/arXiv.2608.23353','doi.org/10.48550/arXiv.2608.23353','arxiv.org/abs/2608.23353','https://export.arxiv.org/pdf/2608.23353.pdf?download=1','https://www.arxiv.org/html/2608.23353#S2','https://arxiv.org/format/2608.23353','https://arxiv.org/e-print/2608.23353'];
+ for(const input of inputs)expect(paperUrl(input)).toBe('https://arxiv.org/html/2608.23353');
+ expect(paperUrl('arXiv:2608.23353v2')).toBe('https://arxiv.org/html/2608.23353v2');
+ expect(paperUrl('https://doi.org/10.48550/arXiv.hep-th%2F9901001')).toBe('https://arxiv.org/html/hep-th/9901001');
+ expect(paperUrl('https://arxiv.org/pdf/math.AG/0309136v1.pdf')).toBe('https://arxiv.org/html/math.AG/0309136v1');
+ for(const input of ['', 'random title','2608.23353v0','10.1234/example','https://example.com/2608.23353','https://arxiv.org.evil.com/abs/2608.23353','https://user:secret@arxiv.org/abs/2608.23353','https://arxiv.org:9999/abs/2608.23353','https://arxiv.org/abs/%ZZ','https://doi.org/10.48550/arXiv.2608.23353/extra'])expect(()=>paperUrl(input)).toThrow('有效');
 });
 
 test('official HTML redirects stay on arxiv HTML; foreign redirects and oversized results are rejected',async()=>{

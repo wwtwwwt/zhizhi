@@ -1,6 +1,5 @@
 import { fetchArxiv } from './arxiv';
 import { randomUUID } from 'node:crypto';
-import { networkFetch as fetch } from './network';
 import { AppError, type Store } from './store';
 import { nodeTree, parseTree, printTree, splitMarkdown } from '../shared/markdown';
 import { imageNodes, resourcePath, safeImageUrl, visitAst, type DocumentImport } from '../shared/documents';
@@ -66,56 +65,30 @@ export function importDocument(store: Store, input: DocumentImport) {
   });
 }
 
+// Resolve supported identifiers locally; never follow arbitrary DOI or article URLs.
 export function paperUrl(value: string) {
-  const input = value.trim();
-  const url = new URL(/^https?:\/\//i.test(input) ? input : `https://arxiv.org/abs/${input.replace(/^arxiv:/i,'')}`);
-  if (!['http:','https:'].includes(url.protocol) || url.username || url.password || /^(localhost|127\.|0\.|\[|10\.|192\.168\.|169\.254\.)/i.test(url.hostname)) throw new AppError(400,'INVALID_URL','请输入公开的论文链接或 arXiv ID');
-  if (/^(?:www\.|export\.)?arxiv\.org$/i.test(url.hostname)) {
-    const match = url.pathname.match(/^\/(?:abs|pdf|html)\/(\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+(?:\.[A-Z]{2})?\/\d{7}(?:v\d+)?)(?:\.pdf)?\/?$/i);
-    if (!match) throw new AppError(400,'INVALID_URL','arXiv 链接格式无效');
-    return `https://arxiv.org/html/${match[1]}`;
+  const invalid = () => new AppError(400,'INVALID_URL','请输入有效的 arXiv ID、arXiv DOI 或官方论文链接（仅支持 arXiv）');
+  let input = value.trim();
+  if (!input || input.length > 2048) throw invalid();
+  input = input.replace(/^doi:\s*/i,'');
+  if (/^(?:(?:www|export)\.)?arxiv\.org\//i.test(input) || /^(?:dx\.)?doi\.org\//i.test(input)) input = 'https://' + input;
+  if (/^https?:\/\//i.test(input)) {
+    let url: URL; try { url = new URL(input); } catch { throw invalid(); }
+    if (url.username || url.password || url.port) throw invalid();
+    try {
+      if (['doi.org','dx.doi.org'].includes(url.hostname.toLowerCase())) input = decodeURIComponent(url.pathname.slice(1));
+      else if (/^(?:(?:www|export)\.)?arxiv\.org$/i.test(url.hostname)) {
+        const path = decodeURIComponent(url.pathname);
+        const match = /^\/(?:abs|pdf|html|format|e-print)\/(.+?)\/?$/i.exec(path);
+        if (!match) throw invalid(); input = match[1].replace(/\.pdf$/i,'');
+      } else throw invalid();
+    } catch { throw invalid(); }
   }
-  return url.href;
+  input = input.replace(/^10\.48550\/arxiv\./i,'').replace(/^arxiv:\s*/i,'');
+  if (!/^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v[1-9]\d*)?$/i.test(input)) throw invalid();
+  return `https://arxiv.org/html/${input.replace(/V(?=\d+$)/,'v')}`;
 }
-export async function convertPaper(value: string, endpoint = 'https://www.inktomd.com/api/convert-url', signal?: AbortSignal, mode: 'arxiv' | 'inktomd' = 'arxiv') {
-  let url: string;
-  try { url = paperUrl(value); } catch (e) { throw e instanceof AppError ? e : new AppError(400,'INVALID_URL','请输入有效的论文链接或 arXiv ID'); }
-  if (mode === 'arxiv') {
-    if (!url.startsWith('https://arxiv.org/html/')) throw new AppError(400,'INVALID_URL','直接读取模式仅支持 arXiv 论文；其他链接请在设置中选择 InkToMd 转换');
-    return { ...await fetchArxiv(url,signal,endpoint === 'https://www.inktomd.com/api/convert-url' ? undefined : endpoint), sourceUrl: value };
-  }
-  const timeout = AbortSignal.timeout(120_000), combined = signal ? AbortSignal.any([timeout,signal]) : timeout;
-  const request = async (target: string) => {
-    const response = await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:target}),signal:combined});
-    if (!response.ok) { await response.body?.cancel(); throw new AppError(502,'PAPER_CONVERSION_FAILED', response.status === 429 ? 'InkToMd 请求次数已达上限，请稍后再试' : `InkToMd 转换失败（${response.status}）`); }
-    const reader = response.body!.getReader(); const chunks: Uint8Array[] = []; let size = 0;
-    try { while (true) { const {done,value} = await reader.read(); if (done) break; size += value.length; if (size > maxMarkdown * 2) throw new AppError(502,'PAPER_TOO_LARGE','转换结果超过大小限制'); chunks.push(value); } }
-    finally { await reader.cancel().catch(()=>{}); }
-    const data = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {markdown?:string};
-    if (typeof data.markdown !== 'string' || !data.markdown.trim()) throw new AppError(502,'PAPER_CONVERSION_FAILED','InkToMd 没有返回正文');
-    if (/No HTML (?:available|for)|HTML is not available|Page not found|404 Not Found/i.test(data.markdown.slice(0,1000))) throw new AppError(502,'NO_HTML','论文暂时没有 HTML 全文');
-    return data.markdown;
-  };
-  try {
-    let markdown: string;
-    try { markdown = await request(url); }
-    catch (e) { if (!url.startsWith('https://arxiv.org/html/') || combined.aborted || e instanceof AppError && ['PAPER_TOO_LARGE'].includes(e.code) || e instanceof AppError && e.message.includes('上限')) throw e; url = url.replace('/html/','/pdf/'); markdown = await request(url); }
-    const headings = parseTree(markdown).children?.filter(n=>n.type === 'heading') || [];
-    const heading = headings.find(n=>n.depth === 1) || headings[0];
-    if (url.startsWith('https://arxiv.org/html/') && heading) {
-      markdown = markdown.slice(heading.position!.start.offset!);
-      const end = markdown.search(/^## Instructions for reporting errors/m); if (end >= 0) markdown = markdown.slice(0,end);
-    }
-    // InkToMd may replace inline site logos with a literal truncated data URL.
-    // These cannot be decoded; omit only known ellipsis placeholders here,
-    // keeping strict resource validation for actual imported image data.
-    const placeholders = imageNodes(markdown).filter(n => /^data:image\/[a-z\d+.-]+;base64(?:,)?(?:\.\.\.|…)$/i.test(n.url || ''));
-    for (const image of placeholders.sort((a,b) => b.position!.start.offset! - a.position!.start.offset!)) {
-      markdown = markdown.slice(0,image.position!.start.offset!) + (image.alt || '') + markdown.slice(image.position!.end.offset!);
-    }
-    const name = heading ? nodeTree(printTree({type:'root',children:[heading]})).text.replace(/^Title:\s*/i,'').slice(0,240) : new URL(url).pathname.split('/').filter(Boolean).pop() || '论文';
-    // PDF conversion cannot reliably provide a base for relative asset paths.
-    if (new URL(url).pathname.startsWith('/pdf/') && imageNodes(markdown).some(n => !/^https?:|^data:/i.test(n.url || ''))) throw new AppError(502,'MISSING_PAPER_IMAGES','InkToMd 返回了没有下载地址的图片。请下载 Markdown 和图片后从文件导入。');
-    return { name: `${name}.md`, markdown, resources: [], baseUrl: url, sourceUrl: value } satisfies DocumentImport;
-  } catch(e) { throw e instanceof AppError ? e : new AppError(502,'PAPER_CONVERSION_FAILED', combined.aborted ? '论文转换已取消或超时，请重试' : '无法连接 InkToMd，请检查网络或代理后重试'); }
+export async function convertPaper(value: string, endpoint?: string, signal?: AbortSignal) {
+  const url = paperUrl(value);
+  return { ...await fetchArxiv(url,signal,endpoint), sourceUrl: value };
 }

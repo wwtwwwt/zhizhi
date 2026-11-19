@@ -41,7 +41,7 @@
 | POST /models/check | 同discover加model，发送简短测试请求，返回ok和输出参数建议outputParameter，不创建模型或聊天记录 |
 | GET /attachments/:id | 返回主动发送的附件内容 |
 | POST /documents/import | name、markdown、可选documentPath及resources，导入文档 |
-| POST /documents/paper | url，经InkToMd转换并导入 |
+| POST /documents/paper | url，识别arXiv ID／DOI／官方链接，直接读取官方HTML并导入 |
 | GET /document-resources/:id | 返回展示图片，设置nosniff及sandbox CSP |
 | GET／DELETE /storage | 存储统计／以confirm=DELETE_ALL_DATA全量清除 |
 | POST /fake/v1/chat/completions | 内置模拟端点，使用messages、stream和专用__fake字段 |

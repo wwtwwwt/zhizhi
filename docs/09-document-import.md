@@ -25,34 +25,33 @@ AST解析引用式图片／链接，将定义解析为可独立渲染的引用�
 
 resolve用AST移除展示图片，不展开document_resources，普通对话、冻结祖先、预算和重构一致处理。用户主动在输入框发送的图片附件仍进入模型请求。
 
-## 论文导入方式
+## 论文导入
 
-设置 → 通用 → 论文导入方式，可选「arXiv 官方 HTML」（默认）或「InkToMd 转换」，自动保存至现有preferences.paperImportMode，下一次导入生效；已有文章不变。导入窗口显示当前方式，保留同一个论文链接／ID入口。
+论文入口仅直接读取arXiv官方HTML，不使用第三方转换服务；通用设置不再提供导入方式切换，已有文章保持不变。
 
-### arXiv 官方 HTML
+### 支持的输入
 
-服务端直接GET官方`https://arxiv.org/html/论文ID`，不发送到第三方转换服务。接受新／旧格式ID及abs／pdf／html链接，保留版本号；非arXiv链接提示切换InkToMd。允许最多3次同站HTTPS HTML路径重定向，其他地址拒绝；超时120秒、HTML最多12MiB、生成Markdown最多2MiB，取消导入即取消获取。
+- 新编号：`2608.23353`、`arXiv:2608.23353`，可附`v2`等版本号。
+- 旧编号：`hep-th/9901001`、`math.AG/0309136v1`，可附`arXiv:`前缀。
+- arXiv DOI：`10.48550/arXiv.2608.23353`，可附`doi:`前缀；也支持`https://doi.org/…`、`https://dx.doi.org/…`及无协议doi.org链接。
+- 官方abs／pdf／html／format／e-print链接，支持www／export子域、无协议链接、PDF的`.pdf`后缀以及链接的查询参数／锚点。
 
-`server/arxiv.ts`使用现有htmlparser2解析正文article.ltx_document，仅提取论文，不保留站点导航、脚本、样式及页脚。标题、作者、摘要、段落、列表、代码、参考文献及图注转为Markdown；MathML优先alttext／TeX annotation，转换为行内或独立LaTeX公式。公式布局表格合并其中的TeX片段为独立公式；数据表格转换为Markdown表格，跨行／跨列保留内容及空白占位，不复刻HTML合并单元格外观。一级表头沿用首行，复杂表格的精确布局可能与原文不同。
+所有输入在本地校验后规范为`https://arxiv.org/html/论文ID`，保留版本号；不联网解析DOI重定向，不根据标题搜索论文。非arXiv DOI、任意站点链接或格式错误明确拒绝，不发送外部请求。
 
-图片及链接按实际官方HTML地址解析为绝对地址，图片继续作为远程展示资源，不自动下载持久化、不会作为模型图片附件进入上下文。原始HTML不执行、不直接注入网页，导入结果复用现有Markdown白名单渲染、切块及图片查看器。缺少TeX注释的公式保留可读文字；不保证任意论文复杂排版与原网页逐像素一致。
+服务端GET官方HTML，允许最多3次同站HTTPS HTML路径重定向，其他地址拒绝；超时120秒、HTML最多12MiB、生成Markdown最多2MiB，取消导入即取消获取。
 
-404、摘要页或无论文article时明确提示没有可用HTML，可在设置手动切换InkToMd；不自动回退到第三方服务或PDF。
+`server/arxiv.ts`使用现有htmlparser2解析正文article.ltx_document，仅提取论文，不保留站点导航、脚本、样式及页脚。标题、作者、摘要、段落、列表、代码、参考文献及图注转为Markdown；MathML优先alttext／TeX annotation，转换为行内或独立LaTeX公式。公式布局表格合并其中的TeX片段为独立公式；数据表格转换为Markdown表格，跨行／跨列保留内容及空白占位，不复刻HTML合并单元格外观。复杂表格可能与原文不同。
 
-### InkToMd 转换
+图片及链接按官方HTML地址解析为绝对地址，图片作为远程展示资源，不自动下载持久化，不作为模型图片附件进入上下文。原始HTML不执行、不直接注入网页，导入结果复用现有Markdown白名单渲染、切块及图片查看器。缺少TeX注释的公式保留可读文字。
 
-保留[InkToMd API](https://www.inktomd.com/api-docs)及[arXiv入口](https://www.inktomd.com/arxiv-to-markdown)。服务端POST `https://www.inktomd.com/api/convert-url`，JSON为`{ "url": "..." }`，读取返回markdown，不要求Key。支持公开论文链接及arXiv新／旧ID、abs／pdf／html链接。arXiv优先HTML，失败时尝试PDF；限流、大小超限及取消不触发PDF重试。
-
-按标题生成文档名，移除arXiv站点导航和错误说明尾部。相对资源按实际全文地址解析；PDF返回无法定位的相对图片时拒绝，并提示下载Markdown与图片后本地导入。转换器未返回的图片不自动补齐。请求超时120秒，关闭窗口取消，代理跟随通用设置；此模式会将论文地址交给InkToMd。
+404、摘要页或无论文article时明确提示没有可用HTML，用户可使用MinerU等工具转换为Markdown后手动导入；不回退到第三方服务或PDF。代理跟随通用设置。
 
 ## 验证与限制
 
-自动化覆盖缺图回滚、资源持久化／删除、独立图片块、文档后续对话、图片不进入上下文，以及HTML优先、PDF回退、标题和限流处理。
+自动化覆盖缺图回滚、资源持久化／删除、独立图片块、文档后续对话、图片不进入上下文，以及arXiv编号／DOI／链接规范化、官方HTML获取、错误提示及安全重定向。
 
-转换接入曾在真实服务核查，但此处不承诺外部服务的实时可用性、额度、内容完整性或图片数量。无PDF完整性保证；自动化采用本机stub，不将转换成功推断为学习效果或LLM理解能力。
+官方HTML并非每篇论文都提供，不保证任意论文复杂排版完全复刻。自动化使用本机stub，不将导入成功推断为学习效果或LLM理解能力。
 
 桌面文件选择通过受鉴权保护的`GET /api/documents/picker`探测能力，`POST`打开系统文件选择器，返回文档及找到的引用资源；不接受前端传入任意文件路径。未找到的图片由原导入校验统一提示；仍须点击导入才写入数据库。
 
-其他文档的手动转换入口使用 [MinerU](https://mineru.net/OpenSourceTools/Extractor)，用户转换为 Markdown 后回来导入。论文链接根据通用设置选择官方HTML或InkToMd，代理跟随通用设置。
-
-论文转换结果中，若InkToMd将内嵌图片截断为`data:image/png;base64...`等省略号占位，转换阶段移除无效图片引用并保留替代文字，避免网站LOGO阻止正文导入；仅处理这种明确的截断占位，不放宽普通Markdown导入的图片校验。正文远程图片照常保留。
+其他文档的手动转换入口使用 [MinerU](https://mineru.net/OpenSourceTools/Extractor)，用户转换为 Markdown 后回来导入。

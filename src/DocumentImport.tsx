@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { FileUp, FolderOpen, Link, LoaderCircle, ExternalLink } from 'lucide-react';
 import { WindowPanel } from './WindowPanel';
-import { api, useAppState } from './client';
+import { api } from './client';
 import { imageNodes, resourcePath } from '../shared/documents';
 import type { DocumentImport as ImportData } from '../shared/documents';
 import type { Session } from '../shared/types';
@@ -9,8 +9,6 @@ import type { Session } from '../shared/types';
 const imageFile = /\.(png|jpe?g|gif|webp|svg)$/i;
 const base64 = (file: File) => new Promise<string>((resolve,reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1]); reader.onerror = () => reject(new Error(`无法读取 ${file.name}`)); reader.readAsDataURL(file); });
 export function DocumentImport({ onClose, onImported }: { onClose: () => void; onImported: (session: Session) => Promise<void> }) {
-  const state = useAppState();
-  const directArxiv = state.settings?.paperImportMode !== 'inktomd';
   const [file,setFile] = useState<File | null>(null), [resources,setResources] = useState<File[]>([]), [url,setUrl] = useState('');
   const [native,setNative] = useState(false), [needsFolder,setNeedsFolder] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -77,7 +75,7 @@ export function DocumentImport({ onClose, onImported }: { onClose: () => void; o
       {needsFolder && <div className="document-resource-actions"><button className="secondary-button" disabled={busy} onClick={()=>folderRef.current?.click()}><FolderOpen size={14}/>选择文件夹</button><span>选择 Markdown 所在文件夹以补全图片</span></div>}
       <div className="document-import-actions"><button className="primary-button" disabled={busy || !file} onClick={()=>void submit('markdown')}>{busy ? <LoaderCircle size={14} className="import-spinner"/> : null}导入 Markdown</button></div>
     </section>
-    <section className="import-paper-panel"><h3><Link size={16}/>论文链接</h3><p className="import-hint">{directArxiv ? '直接读取 arXiv 官方 HTML 全文；可在通用设置中切换导入方式。' : '使用 InkToMd 转换论文；可在通用设置中切换导入方式。'}</p><form onSubmit={e=>{e.preventDefault();void submit('paper');}}><label className="field">论文链接或 arXiv ID<input aria-label="论文链接或 arXiv ID" value={url} disabled={busy} onChange={e=>{setUrl(e.target.value);setError('');}} placeholder="arxiv.org/abs/…"/></label><div className="document-import-actions"><button className="primary-button" disabled={busy || !url.trim()}>导入论文</button></div></form></section>
+    <section className="import-paper-panel"><h3><Link size={16}/>论文链接</h3><p className="import-hint">直接读取 arXiv 官方 HTML 全文，支持论文链接、arXiv ID 或 DOI。</p><form onSubmit={e=>{e.preventDefault();void submit('paper');}}><label className="field">论文链接或 arXiv ID<input aria-label="论文链接或 arXiv ID" value={url} disabled={busy} onChange={e=>{setUrl(e.target.value);setError('');}} placeholder="arXiv:2608.23353 或 10.48550/arXiv.2608.23353"/></label><div className="document-import-actions"><button className="primary-button" disabled={busy || !url.trim()}>导入论文</button></div></form></section>
     <section className="import-convert-panel"><h3><ExternalLink size={16}/>其他文档</h3><p className="import-hint">先使用 MinerU 将 PDF 等文档转换为 Markdown，再回来导入。</p><a className="secondary-button" href="https://mineru.net/OpenSourceTools/Extractor" target="_blank" rel="noreferrer">前往转换<ExternalLink size={13}/></a></section>
     {busy && <p className="import-hint" role="status">正在导入…</p>}{error && <p role="alert" className="import-error">{error}</p>}
   </div></WindowPanel>;

@@ -1,3 +1,4 @@
+import { fetchArxiv } from './arxiv';
 import { randomUUID } from 'node:crypto';
 import { networkFetch as fetch } from './network';
 import { AppError, type Store } from './store';
@@ -76,9 +77,13 @@ export function paperUrl(value: string) {
   }
   return url.href;
 }
-export async function convertPaper(value: string, endpoint = 'https://www.inktomd.com/api/convert-url', signal?: AbortSignal) {
+export async function convertPaper(value: string, endpoint = 'https://www.inktomd.com/api/convert-url', signal?: AbortSignal, mode: 'arxiv' | 'inktomd' = 'arxiv') {
   let url: string;
   try { url = paperUrl(value); } catch (e) { throw e instanceof AppError ? e : new AppError(400,'INVALID_URL','请输入有效的论文链接或 arXiv ID'); }
+  if (mode === 'arxiv') {
+    if (!url.startsWith('https://arxiv.org/html/')) throw new AppError(400,'INVALID_URL','直接读取模式仅支持 arXiv 论文；其他链接请在设置中选择 InkToMd 转换');
+    return { ...await fetchArxiv(url,signal,endpoint === 'https://www.inktomd.com/api/convert-url' ? undefined : endpoint), sourceUrl: value };
+  }
   const timeout = AbortSignal.timeout(120_000), combined = signal ? AbortSignal.any([timeout,signal]) : timeout;
   const request = async (target: string) => {
     const response = await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:target}),signal:combined});

@@ -14,7 +14,7 @@
 | 本机服务 | Node.js 24、Express 5、Zod 输入校验 |
 | 数据 | Node 内置 node:sqlite，server/schema.sql 初始化 |
 | Markdown | unified、remark-parse／gfm／math／stringify，htmlparser2，KaTeX 公式 |
-| 网络 | 原生 fetch 处理普通模型流；AI SDK Core及接口适配器处理联网工具循环；undici／ProxyAgent处理论文转换 |
+| 网络 | 原生 fetch 处理普通模型流；AI SDK Core及接口适配器处理联网工具循环；统一networkFetch处理模型、搜索、论文及更新请求；arxiv.ts解析官方HTML，documents.ts保留InkToMd转换 |
 | 测试 | Vitest、临时 SQLite、本机 HTTP stub、Playwright |
 
 ## 模块与职责

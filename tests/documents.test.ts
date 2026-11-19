@@ -58,6 +58,7 @@ test('paper URL conversion uses full text, preserves relative images, normalizes
     if(url.endsWith('9999.00001')){res.writeHead(404);res.end('{}');return;}
     res.end(JSON.stringify({markdown:'##### Report Issue\n\n# 测试论文\n\n正文\n\n![Figure][fig]\n\n[fig]: 1706.03762/Figures/chart.png\n\n## Instructions for reporting errors\n\n非正文'}));
   });
+  store.saveSettings({...store.settings(),paperImportMode:'inktomd'});
   const endpoint=await listen(converter),server=createServer(createApp(store,{paperEndpoint:endpoint+'/convert-url'}).app),base=await listen(server);
   const post=(url:string)=>fetch(base+'/api/documents/paper',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
   try {
@@ -91,7 +92,7 @@ test('paper converter truncated inline logo does not reject valid body figures; 
   const converter=createServer((_req,res)=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify({markdown:'# Paper\n\n正文\n\n![Figure](2509.16865v1/figure/framework.png)\n\n![[LOGO]](data:image/png;base64...)\n\n![icon](data:image/png;base64,…)'}));});
   const endpoint=await listen(converter),dir=mkdtempSync(join(tmpdir(),'learn-paper-logo-')),store=new Store(dir);
   try{
-    const doc=await convertPaper('http://arxiv.org/pdf/2509.16865v1',endpoint);
+    const doc=await convertPaper('http://arxiv.org/pdf/2509.16865v1',endpoint,undefined,'inktomd');
     expect(doc.markdown).not.toContain('data:image');expect(doc.markdown).toContain('[LOGO]');
     const result=importDocument(store,doc),message=store.stream(result.root_stream_id).messages[0];
     expect(message.slots.filter(s=>s.node.block_type==='image')).toHaveLength(1);

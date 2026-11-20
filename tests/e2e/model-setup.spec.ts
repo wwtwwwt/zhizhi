@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test('manual wizard skips missing imports, gates key field, checks model and saves only after options', async ({ page, request }) => {
+test('manual wizard hides unavailable imports, gates key field, checks model and saves only after options', async ({ page, request }) => {
   const name = `引导配置-${Date.now()}`;
   let discovery: any, checked: any;
   let probes=0;
@@ -10,6 +10,8 @@ test('manual wizard skips missing imports, gates key field, checks model and sav
   await page.goto('/settings');
   await page.getByRole('button',{name:'添加模型',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'配置模型',exact:true});
+  await expect(dialog.locator('.model-import-choice')).toHaveCount(2);
+  await dialog.getByRole('button',{name:/手动填写/}).click();
   await expect(dialog.getByLabel('供应商',{exact:true})).toBeVisible();
   await expect(dialog.getByLabel('API Key',{exact:true})).toHaveCount(0);
   await expect(dialog.getByText('手动填写',{exact:true})).toHaveCount(0);
@@ -75,6 +77,7 @@ test('unavailable model listing keeps a manual path and closing never saves',asy
   await page.route('**/api/models',async route=>{if(route.request().method()==='POST')saved++;await route.continue();});
   await page.goto('/settings');await page.getByRole('button',{name:'添加模型',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'配置模型',exact:true});
+  await dialog.getByRole('button',{name:/手动填写/}).click();
   await dialog.getByLabel('供应商',{exact:true}).selectOption('本机服务（LM Studio）');
   await dialog.getByRole('button',{name:'下一步',exact:true}).click();await expect(dialog.getByRole('alert')).toContainText('不支持');
   await dialog.getByRole('button',{name:'手动填写模型 ID',exact:true}).click();
@@ -83,4 +86,30 @@ test('unavailable model listing keeps a manual path and closing never saves',asy
   await dialog.getByRole('button',{name:'上一步',exact:true}).click();
   await expect(dialog.getByLabel('模型 ID',{exact:true})).toHaveValue('local-model');
   await dialog.getByRole('button',{name:'取消',exact:true}).click();await expect(dialog).toHaveCount(0);expect(saved).toBe(0);
+});
+
+
+test('copy duplicates the entire configuration immediately without opening the wizard',async({page,request})=>{
+  const original=await(await request.post('/api/models',{data:{name:`直接复制-${Date.now()}`,baseUrl:'https://example.com/v1',model:'copy-model',apiType:'responses',apiKey:'synthetic-copy-key',supportsImages:true,parameters:[{key:'context_length',value:256000,enabled:true}]}})).json();
+  await page.goto('/settings');
+  await page.getByRole('button',{name:`复制模型：${original.name}`,exact:true}).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:`编辑模型：${original.name} 副本`,exact:true})).toBeVisible();
+  const models=await(await request.get('/api/models')).json(),copy=models.find((model:any)=>model.name===`${original.name} 副本`);
+  expect(copy).toMatchObject({baseUrl:original.baseUrl,model:original.model,parameters:original.parameters,hasApiKey:true});
+  await request.delete(`/api/models/${original.id}`);await request.delete(`/api/models/${copy.id}`);
+});
+
+test('add starts with matching import actions and unavailable local configurations stay hidden',async({page})=>{
+  await page.route('**/api/models/import-sources',route=>route.fulfill({json:[{id:'codex-id',source:'Codex',baseUrl:'https://example.org/v1',apiType:'responses'},{id:'claude-id',source:'Claude Code',baseUrl:'https://example.org',apiType:'messages'}]}));
+  await page.goto('/settings');
+  await expect(page.getByRole('button',{name:'导入分享码',exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'添加模型',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'配置模型',exact:true});
+  await expect(dialog.locator('.model-import-choice')).toHaveCount(4);
+  await dialog.getByRole('button',{name:/分享码导入/}).click();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect(dialog.getByRole('textbox',{name:'模型分享码'})).toBeVisible();
+  await dialog.getByRole('button',{name:'上一步',exact:true}).click();
+  await expect(dialog.locator('.model-import-choice')).toHaveCount(4);
 });

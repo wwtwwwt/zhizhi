@@ -434,7 +434,7 @@ html.native-sidebar-blur[data-theme] .sidebar{background:var(--material-surface)
 .conversation-map-node[data-search-match=true] span{border-color:#527baa;box-shadow:0 0 0 3px var(--highlight)}
 .conversation-map-node.map-search-current span{background:#527baa;outline:2px solid #527baa;outline-offset:3px}
 .conversation-reading{position:relative;flex:1;min-height:0;overflow:hidden}.conversation-reading>.conversation-scroll{height:100%}
-.conversation-bottom-fade{position:absolute;left:0;right:0;bottom:0;height:28px;z-index:4;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--reading-surface) calc(100% - 2px))}
+.conversation-reading>.conversation-scroll{mask-image:linear-gradient(to bottom,#000 calc(100% - 28px),transparent calc(100% - 4px));-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 28px),transparent calc(100% - 4px))}
 .conversation-scroll .end-space{height:30px}
 .conversation-map-status{font-size:12px;color:var(--neutral-3,#888888);margin:20px}
 @media(prefers-reduced-motion:reduce){.conversation-map-layer,.conversation-map-panel,.conversation-map-backdrop{transition:none}}
@@ -599,3 +599,7 @@ html.native-sidebar-blur[data-theme] .sidebar{background:var(--material-surface)
 .code-visual-preview{padding:36px 16px 16px;overflow:auto;max-height:650px;text-align:center}.code-visual-preview img{display:block;max-width:100%;height:auto;margin:auto}
 .html-code-preview{display:block;width:100%;height:360px;margin-top:32px;border:0;background:var(--reading-surface)}.code-preview-note{display:block;padding:32px 12px 0;font-size:12px;color:var(--neutral-3,#888)}
 .security-heading{font-size:13px;margin:24px 0 6px;font-weight:550}.security-description{display:block;margin-top:4px;font-size:11px;color:var(--neutral-3,#888)}
+
+/* Native draggable areas otherwise remain active over HTML dialogs on macOS. */
+.branch-dialog,.manage-dialog,.branch-dialog button{-webkit-app-region:no-drag}
+html.native-mac-sidebar:has(.branch-dialog,.manage-dialog) .topbar,html.native-mac-sidebar:has(.branch-dialog,.manage-dialog) .sidebar-brand,html.native-mac-sidebar:has(.branch-dialog,.manage-dialog) .sidebar:before{-webkit-app-region:no-drag}

@@ -29,7 +29,7 @@ apiType及Messages可选authType保存在现有模型config_json和生成快照�
 
 ## 从本机配置导入
 
-`server/model-import.ts`只在用户打开添加／复制弹窗时读取固定来源，不递归扫描目录、不修改来源文件：
+`server/model-import.ts`只在用户打开添加弹窗时读取固定来源，不递归扫描目录、不修改来源文件：
 
 - Claude Code：`~/.claude/settings.json`（支持CLAUDE_CONFIG_DIR），读取env.ANTHROPIC_BASE_URL、ANTHROPIC_API_KEY／ANTHROPIC_AUTH_TOKEN，以及model／env.ANTHROPIC_MODEL。API_KEY使用x-api-key，AUTH_TOKEN使用Bearer。
 - Codex：`$CODEX_HOME/config.toml`与auth.json，默认`~/.codex/`。读取当前model_provider及profiles中的模型／供应商组合、base_url（或openai_base_url）、wire_api、experimental_bearer_token。env_key只查询枝知进程可见环境；内置openai也识别进程OPENAI_API_KEY。auth.json只使用明确的OPENAI_API_KEY，适用于内置openai或requires_openai_auth供应商。

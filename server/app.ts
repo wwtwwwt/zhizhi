@@ -80,6 +80,7 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
     try { return modelInput.omit({importSourceId:true,clearApiKey:true}).parse(JSON.parse(Buffer.from(code.slice('zhizhi:model:1:'.length),'base64url').toString('utf8'))); }
     catch { throw new AppError(400,'INVALID_SHARE','分享码内容无效或不受支持'); }
   };
+  app.post('/api/models/:id/copy', (req,res) => res.json(store.models.copy(idParam(req))));
   app.post('/api/models/:id/share', (req,res) => {
     const model = store.models.get(idParam(req));
     if (model.fixed) throw new AppError(400,'FIXED_MODEL','模拟模型无需分享');

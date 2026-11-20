@@ -79,6 +79,31 @@ try{
   await page.getByRole('button',{name:'发送问题',exact:true}).click();
   await expect(page.locator('.workspace .message-assistant [data-node]').first()).toBeVisible();
   await expect(page.getByRole('button',{name:'停止生成',exact:true})).toHaveCount(0);
+  // Tall branch dialogs overlap the native titlebar's draggable region on macOS.
+  // Use synthetic note content and the actual pointer to verify the close target.
+  await page.evaluate(async()=>{
+    const sessions=await(await fetch('/api/sessions')).json();
+    const stream=await(await fetch(`/api/streams/${sessions[0].root_stream_id}`)).json();
+    const node=stream.messages.find(message=>message.role==='assistant').slots[0].node;
+    const response=await fetch('/api/branches',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sourceNodeId:node.id,start:0,end:2,selectedText:node.selection_text.slice(0,2),kind:'note',question:('## 标题\n\n正文内容\n\n').repeat(80),requestId:crypto.randomUUID()})});
+    if(!response.ok)throw new Error(await response.text());
+    localStorage.setItem('dialogSize',JSON.stringify({width:1000,height:innerHeight-35}));
+  });
+  await page.reload();
+  await page.locator('.workspace mark[data-branch]').first().click();
+  const branch=page.locator('.branch-dialog.top-layer');
+  await expect(branch).toHaveClass(/entered/);
+  expect(await branch.evaluate(element=>getComputedStyle(element).getPropertyValue('-webkit-app-region'))).toBe('no-drag');
+  if(process.platform==='darwin')expect(await page.locator('.topbar').evaluate(element=>getComputedStyle(element).getPropertyValue('-webkit-app-region'))).toBe('no-drag');
+  const viewport=branch.locator('.conversation-scroll');
+  expect(await viewport.evaluate(element=>getComputedStyle(element).maskImage)).toContain('calc(100% - 4px)');
+  await viewport.evaluate(element=>element.scrollTop=element.scrollHeight/2);
+  const closeButton=branch.getByRole('button',{name:'关闭分支',exact:true});
+  const bounds=await closeButton.boundingBox();
+  expect(await closeButton.evaluate(element=>{const r=element.getBoundingClientRect();return element.contains(document.elementFromPoint(r.x+r.width/2,r.y+3));})).toBe(true);
+  await page.mouse.click(bounds.x+bounds.width/2,bounds.y+3);
+  await expect(branch).toHaveCount(0);
+  if(process.platform==='darwin')expect(await page.locator('.topbar').evaluate(element=>getComputedStyle(element).getPropertyValue('-webkit-app-region'))).toBe('drag');
   await page.reload();
   await page.locator('.workspace .unified-composer').getByRole('button',{name:'切换模型',exact:true}).click();
   await page.getByRole('menuitemradio',{name:'Desktop Stub',exact:true}).click();

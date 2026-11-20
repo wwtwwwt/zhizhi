@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Plus, Trash2, RefreshCw, X, Copy, SlidersHorizontal, ChevronLeft, Check, ArrowRight, Share2, Download } from 'lucide-react';
+import { Plus, Trash2, RefreshCw, X, Copy, SlidersHorizontal, ChevronLeft, Check, ArrowRight, Share2 } from 'lucide-react';
 import { api, loadModels, loadSettings, notify, useAppState } from './client';
 import { apiLabels, defaultParameters, validateParameters, type ApiType, type ModelConfig, type ModelImportSource, type ModelParameter } from '../shared/models';
 import { SearchSettings } from './SearchSettings';
 import { WindowPanel } from './WindowPanel';
 
 type Row = { key: string; raw: string; enabled: boolean };
-type Step = 'loading' | 'source' | 'connection' | 'model' | 'options';
+type Step = 'loading' | 'source' | 'connection' | 'model' | 'options' | 'share';
 const providers: { name: string; url: string; api: ApiType }[] = [
   { name: 'OpenAI', url: 'https://api.openai.com/v1', api: 'responses' },
   { name: 'Anthropic', url: 'https://api.anthropic.com', api: 'messages' },
@@ -21,16 +21,17 @@ const shortName = (id: string) => (id.trim().split('/').at(-1) || '').split('-')
 export function ModelManager() {
   const state = useAppState();
   const [editing, setEditing] = useState<ModelConfig | 'new' | null>(null);
-  const [sharing,setSharing] = useState<ModelConfig | 'import' | null>(null);
+  const [sharing,setSharing] = useState<ModelConfig | null>(null);
+  const [copying,setCopying] = useState(false);
   return <>
-    {sharing && <ModelShare model={sharing === 'import' ? undefined : sharing} onClose={()=>setSharing(null)}/>}
+    {sharing && <ModelShare model={sharing} onClose={()=>setSharing(null)}/>}
     {editing && <WindowPanel title="配置模型" onClose={() => setEditing(null)}><ModelEditor key={typeof editing === 'string' ? editing : editing.id || 'copy'} model={editing === 'new' ? undefined : editing} onBack={() => setEditing(null)}/></WindowPanel>}
     <div className="model-manager-body" inert={!!editing || !!sharing}>
-      <div className="model-list-heading"><span>模型</span><div className="model-list-actions"><button className="secondary-button" onClick={()=>setSharing('import')}><Download size={14}/>导入分享码</button><button className="secondary-button" onClick={() => setEditing('new')}><Plus size={14}/>添加模型</button></div></div>
+      <div className="model-list-heading"><span>模型</span><div className="model-list-actions"><button className="secondary-button" onClick={() => setEditing('new')}><Plus size={14}/>添加模型</button></div></div>
       <div className="model-list">{state.models.map(model => <div className="model-row" key={model.id} title={`模型：${model.name}`}>
         <button onClick={() => setEditing(model)}><strong>{model.name}</strong><span>{model.fixed ? '内置模拟模型' : model.model}</span></button>
         {!model.fixed && <button className="icon-button" aria-label={`分享模型：${model.name}`} title="导出分享码" onClick={()=>setSharing(model)}><Share2 size={14}/></button>}
-        {!model.fixed && <button className="icon-button" aria-label={`复制模型：${model.name}`} title="复制模型配置" onClick={() => setEditing({ ...model, id: '', name: `${model.name} 副本`, hasApiKey: false })}><Copy size={14}/></button>}
+        {!model.fixed && <button className="icon-button" aria-label={`复制模型：${model.name}`} title="复制模型配置" disabled={copying} onClick={async () => { setCopying(true); try { await api(`/models/${model.id}/copy`, 'POST'); await loadModels(); notify('模型已复制'); } catch(e) { notify((e as Error).message); } finally { setCopying(false); } }}><Copy size={14}/></button>}
         <button className="icon-button" aria-label={`编辑模型：${model.name}`} title="配置模型" onClick={() => setEditing(model)}><SlidersHorizontal size={14}/></button>
         {!model.fixed && <button className="icon-button" aria-label={`删除模型：${model.name}`} title="删除模型" onClick={async () => {
           if (state.settings?.confirmDeletion !== false && !confirm(`删除模型“${model.name}”？聊天记录会保留。`)) return;
@@ -42,17 +43,18 @@ export function ModelManager() {
   </>;
 }
 
-function ModelShare({model,onClose}:{model?:ModelConfig;onClose:()=>void}) {
+function ModelShare({model,onClose,onPrevious,embedded=false}:{model?:ModelConfig;onClose:()=>void;onPrevious?:()=>void;embedded?:boolean}) {
   const [code,setCode]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const [preview,setPreview]=useState<{name:string;baseUrl:string;model:string;apiType:ApiType;hasApiKey:boolean}|null>(null);
   useEffect(()=>{if(!model)return;let active=true;void api<{code:string}>(`/models/${model.id}/share`,'POST').then(value=>{if(active)setCode(value.code);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[model]);
-  return <WindowPanel title={model ? '分享模型' : '导入分享码'} onClose={()=>{if(!busy)onClose();}}><form className="model-editor model-share-form" onSubmit={async e=>{e.preventDefault();setBusy(true);setError('');try{if(model){await navigator.clipboard.writeText(code);notify('分享码已复制');}else if(!preview){setPreview(await api('/models/share/preview','POST',{code}));}else{await api('/models/share/import','POST',{code});await loadModels();onClose();notify('模型已导入');}}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}>
+  const form = <form className="model-editor model-share-form" onSubmit={async e=>{e.preventDefault();setBusy(true);setError('');try{if(model){await navigator.clipboard.writeText(code);notify('分享码已复制');}else if(!preview){setPreview(await api('/models/share/preview','POST',{code}));}else{await api('/models/share/import','POST',{code});await loadModels();onClose();notify('模型已导入');}}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}>
     <p className="model-form-intro">{model ? '分享码包含 API Key 和完整模型配置，请仅分享给可信的人。分享码只是编码，不是加密。' : '粘贴枝知模型分享码，确认配置后即可导入使用。'}</p>
     <label className="field">分享码<textarea aria-label="模型分享码" spellCheck={false} autoComplete="off" readOnly={!!model} disabled={busy} value={code} onChange={e=>{setCode(e.target.value);setPreview(null);setError('');}} rows={6}/></label>
     {preview && <div className="model-share-preview"><strong>{preview.name}</strong><span>{preview.model}</span><span>{preview.baseUrl}</span><span>{apiLabels[preview.apiType]} · {preview.hasApiKey ? '包含 API Key' : '无 API Key（免密钥服务可直接使用）'}</span></div>}
     {error && <p role="alert" className="config-error">{error}</p>}
-    <div className="model-editor-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>取消</button><button type="submit" className="primary-button" disabled={busy || !code.trim()}>{busy ? '处理中…' : model ? '复制分享码' : preview ? '导入模型' : '读取配置'}</button></div>
-  </form></WindowPanel>;
+    <div className="model-editor-actions">{onPrevious && <button type="button" className="secondary-button" disabled={busy} onClick={onPrevious}><ChevronLeft size={14}/>上一步</button>}<button type="button" className="secondary-button" disabled={busy} onClick={onClose}>取消</button><button type="submit" className="primary-button" disabled={busy || !code.trim()}>{busy ? '处理中…' : model ? '复制分享码' : preview ? '导入模型' : '读取配置'}</button></div>
+  </form>;
+  return embedded ? form : <WindowPanel title={model ? '分享模型' : '导入分享码'} onClose={()=>{if(!busy)onClose();}}>{form}</WindowPanel>;
 }
 
 function ModelEditor({ model, onBack }: { model?: ModelConfig; onBack: () => void }) {
@@ -80,8 +82,8 @@ function ModelEditor({ model, onBack }: { model?: ModelConfig; onBack: () => voi
     void fetch('/api/models/import-sources', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: abort.signal }).then(async response => {
       if (!response.ok) throw new Error();
       const values = await response.json() as ModelImportSource[];
-      if (!abort.signal.aborted) { setSources(values); setStep(values.length ? 'source' : 'connection'); }
-    }).catch(() => { if (!abort.signal.aborted) setStep('connection'); });
+      if (!abort.signal.aborted) { setSources(values); setStep('source'); }
+    }).catch(() => { if (!abort.signal.aborted) setStep('source'); });
     return () => abort.abort();
   }, [editing]);
   useEffect(() => () => request.current?.abort(), []);
@@ -149,12 +151,13 @@ function ModelEditor({ model, onBack }: { model?: ModelConfig; onBack: () => voi
   </>;
   const updateRow = (i: number, update: Partial<Row>) => setRows(rows.map((row, j) => i === j ? { ...row, ...update } : row));
   const outputRow = rows.findIndex(row => ['max_tokens','max_output_tokens','max_completion_tokens'].includes(row.key));
+  if (step === 'share') return <ModelShare embedded onClose={onBack} onPrevious={()=>setStep('source')}/>;
   return <form className="model-editor model-config-form model-wizard" noValidate onSubmit={event => { event.preventDefault(); if (editing || step === 'options') void save(); else if (step === 'connection') void connect(); else if (step === 'model') void check(); }}>
     <div className="model-editor-heading"><h2>{model?.fixed ? '模拟模式' : editing ? '编辑模型' : '添加模型'}</h2></div>
     {!editing && step !== 'loading' && step !== 'source' && <ol className="model-wizard-steps" aria-label="配置进度">{steps.map((label, i) => <li key={label} aria-current={i === index ? 'step' : undefined}><span>{i < index ? <Check size={12}/> : i + 1}</span>{label}</li>)}</ol>}
     {step === 'loading' ? <p className="model-form-intro" role="status">正在查找 Claude Code 和 Codex 配置…</p> : <fieldset className="config-fields" disabled={busy}>
       {model?.fixed ? <label className="setting-row"><span>输出间隔</span><span className="setting-range"><input aria-label="模拟输出间隔" type="range" min="0" max="100" step="5" value={delay} onChange={event => setDelay(Number(event.target.value))}/><span>{delay} ms</span></span></label> : <>
-        {step === 'source' && <div className="model-import-options"><p className="model-form-intro">找到已有配置，选择一个即可继续。</p>{sources.map(source => <button type="button" className="model-import-choice" key={source.id} onClick={() => void connect(source)}><div><strong>从 {source.source} 导入</strong><span>{source.baseUrl}</span><small>{apiLabels[source.apiType]}{source.model ? ` · ${source.model}` : ''}</small></div><ArrowRight size={16}/></button>)}<button type="button" className="secondary-button" onClick={() => { setStep('connection'); setError(''); }}>手动填写</button></div>}
+        {step === 'source' && <div className="model-import-options">{[...sources].sort((a,b)=>Number(!a.source.startsWith('Codex'))-Number(!b.source.startsWith('Codex'))).map(source => <button type="button" className="model-import-choice" key={source.id} onClick={() => void connect(source)}><div><strong>从 {source.source} 导入</strong><span>{source.baseUrl}</span></div><ArrowRight size={16}/></button>)}<button type="button" className="model-import-choice" onClick={()=>setStep('share')}><div><strong>分享码导入</strong><span>使用完整模型配置分享码</span></div><ArrowRight size={16}/></button><button type="button" className="model-import-choice" onClick={() => { setStep('connection'); setError(''); }}><div><strong>手动填写</strong><span>配置 API 地址和模型</span></div><ArrowRight size={16}/></button></div>}
         {(step === 'connection' || editing) && connectionFields}
         {(step === 'model' || editing) && <>
           <div className="model-selection-heading"><p className="model-form-intro">选择列表中的模型，或直接输入模型 ID。</p><button type="button" className="icon-button" title="读取模型列表" aria-label="读取模型列表" onClick={() => void connect()}><RefreshCw size={14}/></button></div>
@@ -177,7 +180,7 @@ function ModelEditor({ model, onBack }: { model?: ModelConfig; onBack: () => voi
     {listError && step === 'connection' && <button type="button" className="secondary-button" onClick={() => { setStep('model'); setError(''); }}>手动填写模型 ID</button>}
     {error && <p className="config-error" role="alert">{error}</p>}
     <div className="model-editor-actions">
-      {!editing && step !== 'loading' && step !== 'source' && (step !== 'connection' || sources.length > 0) && <button type="button" className="secondary-button" disabled={busy} onClick={() => { setError(''); setListError(''); setStep(step === 'options' ? 'model' : step === 'model' ? 'connection' : 'source'); }}><ChevronLeft size={14}/>上一步</button>}
+      {!editing && step !== 'loading' && step !== 'source' && <button type="button" className="secondary-button" disabled={busy} onClick={() => { setError(''); setListError(''); setStep(step === 'options' ? 'model' : step === 'model' ? 'connection' : 'source'); }}><ChevronLeft size={14}/>上一步</button>}
       <button type="button" className="secondary-button" disabled={busy && (editing || step === 'options')} onClick={onBack}>取消</button>
       {step !== 'source' && step !== 'loading' && <button type="submit" className="primary-button" disabled={busy || step === 'connection' && !validUrl(baseUrl.trim()) || step === 'model' && !modelId.trim()}>{busy ? (step === 'model' ? '正在检测…' : '处理中…') : editing || step === 'options' ? '保存模型' : '下一步'}</button>}
     </div>

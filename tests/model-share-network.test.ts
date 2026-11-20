@@ -23,6 +23,14 @@ test('complete model shares preserve credentials and parameters while preview an
     expect((await post('/models/share/import',{code:'invalid'})).status).toBe(400);
     const invalid='zhizhi:model:1:'+Buffer.from(JSON.stringify({...original,baseUrl:'javascript:alert(1)'})).toString('base64url');expect((await post('/models/share/import',{code:invalid})).status).toBe(400);
     expect((await post('/models/fake/share',{})).status).toBe(400);
+    const copy=await(await post(`/models/${model.id}/copy`,{})).json();
+    expect(copy.id).not.toBe(model.id);expect(copy.name).toBe(`${model.name} 副本`);
+    expect(copy).toMatchObject({apiType:original.apiType,authType:original.authType,parameters:original.parameters,hasApiKey:true});
+    expect(store.models.key(copy.id)).toBe(original.apiKey);expect(JSON.stringify(copy)).not.toContain(original.apiKey);
+    const secondCopy=await(await post(`/models/${model.id}/copy`,{})).json();expect(secondCopy.name).toBe(`${model.name} 副本 2`);
+    store.models.delete(copy.id);expect(store.models.key(model.id)).toBe(original.apiKey);
+    expect((await post('/models/fake/copy',{})).status).toBe(400);
+
     const settings=await fetch(base+'/settings',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({proxyMode:'direct'})});expect((await settings.json()).proxyMode).toBe('direct');expect(modes).toEqual(['direct']);expect(store.settings().proxyMode).toBe('direct');
   }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));store.db.close();rmSync(dir,{recursive:true,force:true});}
 });

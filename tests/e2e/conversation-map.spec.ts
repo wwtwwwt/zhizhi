@@ -49,11 +49,7 @@ test('map panel opens below topbar, previews dots and navigates root and nested 
   await page.evaluate(id => localStorage.setItem('lastSession', id), imported.id);
   await page.reload();
   const toggle = page.getByRole('button', { name: '对话地图', exact: true });
-  const fade = page.locator('.workspace .conversation-bottom-fade');
-  await expect(fade).toHaveCount(1);
-  expect(await fade.evaluate(element => getComputedStyle(element).pointerEvents)).toBe('none');
-  const fadeBounds = await fade.boundingBox(), readingBounds = await page.locator('.workspace .conversation-scroll').boundingBox();
-  expect(Math.abs(fadeBounds!.y + fadeBounds!.height - readingBounds!.y - readingBounds!.height)).toBeLessThan(1);
+  expect(await page.locator('.workspace .conversation-scroll').evaluate(element=>getComputedStyle(element).maskImage)).toContain('calc(100% - 4px)');
   const readingBefore = await page.locator('.workspace .conversation-scroll').boundingBox();
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
@@ -168,12 +164,9 @@ test('map panel opens below topbar, previews dots and navigates root and nested 
   await expect(page.locator('.branch-dialog')).toHaveCount(2);
   await expect(page.locator(`.top-layer [data-message="${noteMessage.id}"]`)).toContainText('深层笔记内容');
   await expect(page.locator('.top-layer .search-jump-highlight')).toHaveAttribute('data-slot', /.+/);
-  // Fractional window sizes and stacked transforms must not leave a seam below the fade.
+  // Fractional sizes and stacked transforms use the scroll layer's own alpha mask.
   await page.locator('.top-layer').evaluate(element => { (element as HTMLElement).style.height = '601.375px'; });
-  await expect.poll(() => page.locator('.branch-dialog .conversation-reading').evaluateAll(elements => Math.max(...elements.map(element => {
-    const reading = element.getBoundingClientRect(), fade = element.querySelector('.conversation-bottom-fade')!.getBoundingClientRect();
-    return Math.abs(reading.bottom - fade.bottom);
-  })))).toBeLessThan(.05);
+  expect(await page.locator('.branch-dialog .conversation-scroll').evaluateAll(elements => elements.every(element=>getComputedStyle(element).maskImage.includes('calc(100% - 4px)')))).toBe(true);
 
   await expect(page.locator('.search-jump-highlight')).toHaveCount(0);
   await page.locator('.top-layer').getByRole('button', { name: '主对话', exact: true }).click();

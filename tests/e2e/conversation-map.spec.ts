@@ -49,7 +49,7 @@ test('map panel opens below topbar, previews dots and navigates root and nested 
   await page.evaluate(id => localStorage.setItem('lastSession', id), imported.id);
   await page.reload();
   const toggle = page.getByRole('button', { name: '对话地图', exact: true });
-  expect(await page.locator('.workspace .conversation-scroll').evaluate(element=>getComputedStyle(element).maskImage)).toContain('calc(100% - 4px)');
+  expect(await page.locator('.workspace .conversation-reading').evaluate(element=>getComputedStyle(element).maskImage)).toContain('calc(100% - 4px)');
   const readingBefore = await page.locator('.workspace .conversation-scroll').boundingBox();
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
@@ -164,9 +164,19 @@ test('map panel opens below topbar, previews dots and navigates root and nested 
   await expect(page.locator('.branch-dialog')).toHaveCount(2);
   await expect(page.locator(`.top-layer [data-message="${noteMessage.id}"]`)).toContainText('深层笔记内容');
   await expect(page.locator('.top-layer .search-jump-highlight')).toHaveAttribute('data-slot', /.+/);
-  // Fractional sizes and stacked transforms use the scroll layer's own alpha mask.
-  await page.locator('.top-layer').evaluate(element => { (element as HTMLElement).style.height = '601.375px'; });
-  expect(await page.locator('.branch-dialog .conversation-scroll').evaluateAll(elements => elements.every(element=>getComputedStyle(element).maskImage.includes('calc(100% - 4px)')))).toBe(true);
+  // Give the note a long document so every tested size exercises scrolling.
+  await page.locator('.top-layer .messages').evaluate(element=>{const spacer=document.createElement('div');spacer.style.height='1800px';element.append(spacer);});
+  // Clip the stationary parent, including the compositor's scrolling layer edge.
+  for (const height of [440, 601.125, 601.375, 702.5]) {
+    await page.locator('.top-layer').evaluate((element,height) => { (element as HTMLElement).style.height = `${height}px`; },height);
+    expect(await page.locator('.branch-dialog .conversation-reading').evaluateAll(elements => elements.every(element=>{
+      const style=getComputedStyle(element);
+      return style.maskImage.includes('calc(100% - 4px)') && style.clipPath==='inset(0px 0px 1px)';
+    }))).toBe(true);
+    const reading=page.locator('.top-layer .conversation-scroll');
+    await reading.evaluate(element=>element.scrollTop=element.scrollHeight/2);
+    expect(await reading.evaluate(element=>element.scrollTop)).toBeGreaterThan(0);
+  }
 
   await expect(page.locator('.search-jump-highlight')).toHaveCount(0);
   await page.locator('.top-layer').getByRole('button', { name: '主对话', exact: true }).click();

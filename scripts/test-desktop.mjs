@@ -96,7 +96,8 @@ try{
   expect(await branch.evaluate(element=>getComputedStyle(element).getPropertyValue('-webkit-app-region'))).toBe('no-drag');
   if(process.platform==='darwin')expect(await page.locator('.topbar').evaluate(element=>getComputedStyle(element).getPropertyValue('-webkit-app-region'))).toBe('no-drag');
   const viewport=branch.locator('.conversation-scroll');
-  expect(await viewport.evaluate(element=>getComputedStyle(element).maskImage)).toContain('calc(100% - 4px)');
+  expect(await viewport.evaluate(element=>getComputedStyle(element.parentElement).maskImage)).toContain('calc(100% - 4px)');
+  expect(await viewport.evaluate(element=>getComputedStyle(element.parentElement).clipPath)).toBe('inset(0px 0px 1px)');
   await viewport.evaluate(element=>element.scrollTop=element.scrollHeight/2);
   const closeButton=branch.getByRole('button',{name:'关闭分支',exact:true});
   const bounds=await closeButton.boundingBox();

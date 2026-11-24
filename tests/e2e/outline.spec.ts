@@ -167,3 +167,29 @@ test('long document outline compacts to six rows and navigation appears with two
   await outline.getByRole('button',{name:'显示全部标题',exact:true}).click();await expect(outline.locator('.outline-subheading')).toHaveCount(12);
   await request.delete(`/api/sessions/${imported.id}`);
 });
+
+
+test('outline adapts its two levels to the highest heading in the current message',async({page,request})=>{
+  await request.put('/api/settings',{data:{showOutline:true}});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  for (const level of [1,2,3,5,6]) {
+    const paragraph='自动识别目录层级的长正文。'.repeat(220);
+    const markdown=`${'#'.repeat(level)} 主标题\n\n${paragraph}\n\n${level<6?'#'.repeat(level+1)+' 子标题\n\n'+paragraph:''}\n\n${level<5?'#'.repeat(level+2)+' 深层标题\n\n'+paragraph:''}`;
+    const session=await(await request.post('/api/documents/import',{data:{name:'自适应目录.md',markdown,resources:[]}})).json();
+    await page.goto('/');await page.evaluate(id=>localStorage.setItem('lastSession',id),session.id);await page.reload();
+    const outline=page.getByRole('navigation',{name:'当前回答目录'});
+    await expect(outline.getByRole('button',{name:'主标题',exact:true})).toBeVisible();
+    await expect(outline.locator('.message-outline-items button')).toHaveCount(level===6?1:2);
+    if(level<6)await expect(outline.locator('.outline-subheading')).toHaveText('子标题');
+    await outline.getByRole('button',{name:'精简目录',exact:true}).click();
+    await expect(outline.getByRole('button',{name:'主标题',exact:true})).toBeVisible();
+    await expect(outline.getByRole('button',{name:'子标题',exact:true})).toHaveCount(0);
+    await outline.getByRole('button',{name:'显示全部标题',exact:true}).click();
+    if(level<6){
+      await outline.getByRole('button',{name:'子标题',exact:true}).click();
+      await expect(outline.getByRole('button',{name:'子标题',exact:true})).toHaveAttribute('aria-current','location');
+      await outline.getByRole('button',{name:'精简目录',exact:true}).click();
+      await expect(outline.getByRole('button',{name:'主标题',exact:true})).toHaveAttribute('aria-current','location');
+    }
+  }
+});

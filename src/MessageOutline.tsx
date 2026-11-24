@@ -38,10 +38,13 @@ export function MessageOutline({ scroll, messageId, onNavigate }: { scroll: RefO
     let frame = 0, dirty = true;
     let headings: Heading[] = [];
     const update = () => {
-      if (dirty) { headings = [...content.querySelectorAll<HTMLElement>('.markdown h2, .markdown h3')]
+      if (dirty) { const allHeadings = [...content.querySelectorAll<HTMLElement>('.markdown h1, .markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6')]
         .filter(element => !element.closest('.rewrite-preview'))
         .map(element => ({ element, text: element.textContent?.trim() || '', level: Number(element.tagName.slice(1)) }))
-        .filter(heading => heading.text); dirty = false; }
+        .filter(heading => heading.text);
+        const firstLevel = allHeadings.reduce((level, heading) => Math.min(level, heading.level), 6);
+        headings = allHeadings.filter(heading => heading.level <= firstLevel + 1);
+        dirty = false; }
       const bounds = viewport.getBoundingClientRect(), parent = viewport.parentElement!.getBoundingClientRect();
       const area = rail.getBoundingClientRect();
       if (!headings.length || content.offsetHeight < viewport.clientHeight * 1.2 || message.getBoundingClientRect().bottom <= bounds.top) { setOutline(null); return; }
@@ -61,10 +64,11 @@ export function MessageOutline({ scroll, messageId, onNavigate }: { scroll: RefO
     return () => { resize.disconnect(); mutation.disconnect(); viewport.removeEventListener('scroll', schedule); cancelAnimationFrame(frame); };
   }, [scroll, messageId]);
   if (!presented) return null;
-  const activeIndex = compact ? presented.headings.findLastIndex((heading, index) => index <= presented.active && heading.level === 2) : presented.active;
+  const firstLevel = presented.headings.reduce((level, heading) => Math.min(level, heading.level), 6);
+  const activeIndex = compact ? presented.headings.findLastIndex((heading, index) => index <= presented.active && heading.level === firstLevel) : presented.active;
   return <nav className={`message-outline ${collapsed ? 'collapsed' : ''} ${compact ? 'compact' : ''} ${visible ? 'visible' : ''}`} inert={!visible} aria-hidden={!visible} aria-label="当前回答目录" style={{ left: presented.left, top: presented.top, width: presented.width }}>
-    <div className="message-outline-heading"><ListTree size={14} aria-hidden="true"/><div className="message-outline-actions"><button className="message-outline-compact" aria-label={compact ? '显示全部标题' : '精简目录'} title={compact ? '显示全部标题' : '精简目录：仅二级标题，最多六行'} aria-pressed={compact} onClick={() => setCompact(value => !value)}><ChevronsDownUp size={14}/></button><button className="message-outline-toggle" aria-label={collapsed ? '展开目录' : '收起目录'} title={collapsed ? '展开目录' : '收起目录'} aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}><ChevronDown size={14}/></button></div></div>
-    <div className="message-outline-collapse" inert={collapsed} aria-hidden={collapsed}><div className="message-outline-clip"><div className="message-outline-items" style={{ maxHeight: compact ? Math.min(presented.height, 6 * 22.8 + 4) : presented.height }}>{presented.headings.map((heading, index) => <div key={index} className={`outline-entry ${heading.level === 3 ? 'outline-entry-sub' : ''}`} inert={compact && heading.level === 3} aria-hidden={compact && heading.level === 3}><div className="outline-entry-clip"><button className={heading.level === 3 ? 'outline-subheading' : undefined} aria-current={activeIndex === index ? 'location' : undefined} title={heading.text} onClick={() => {
+    <div className="message-outline-heading"><ListTree size={14} aria-hidden="true"/><div className="message-outline-actions"><button className="message-outline-compact" aria-label={compact ? '显示全部标题' : '精简目录'} title={compact ? '显示全部标题' : `精简目录：仅${['', '一', '二', '三', '四', '五', '六'][firstLevel]}级标题，最多六行`} aria-pressed={compact} onClick={() => setCompact(value => !value)}><ChevronsDownUp size={14}/></button><button className="message-outline-toggle" aria-label={collapsed ? '展开目录' : '收起目录'} title={collapsed ? '展开目录' : '收起目录'} aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}><ChevronDown size={14}/></button></div></div>
+    <div className="message-outline-collapse" inert={collapsed} aria-hidden={collapsed}><div className="message-outline-clip"><div className="message-outline-items" style={{ maxHeight: compact ? Math.min(presented.height, 6 * 22.8 + 4) : presented.height }}>{presented.headings.map((heading, index) => <div key={index} className={`outline-entry ${heading.level > firstLevel ? 'outline-entry-sub' : ''}`} inert={compact && heading.level > firstLevel} aria-hidden={compact && heading.level > firstLevel}><div className="outline-entry-clip"><button className={heading.level > firstLevel ? 'outline-subheading' : undefined} aria-current={activeIndex === index ? 'location' : undefined} title={heading.text} onClick={() => {
       const viewport = scroll.current; if (!viewport) return;
       onNavigate();
       viewport.scrollTo({ top: viewport.scrollTop + heading.element.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 12, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });

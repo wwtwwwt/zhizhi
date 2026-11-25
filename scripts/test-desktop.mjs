@@ -105,6 +105,21 @@ try{
   await page.mouse.click(bounds.x+bounds.width/2,bounds.y+3);
   await expect(branch).toHaveCount(0);
   if(process.platform==='darwin')expect(await page.locator('.topbar').evaluate(element=>getComputedStyle(element).getPropertyValue('-webkit-app-region'))).toBe('drag');
+  await page.evaluate(async()=>{
+    const response=await fetch('/api/documents/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'图表测试.md',markdown:'```mermaid\nflowchart TB\nA[开始] --> B[结束]\n```',resources:[]})});
+    const session=await response.json();if(!response.ok)throw new Error(JSON.stringify(session));localStorage.setItem('lastSession',session.id);
+  });
+  await page.reload();
+  await page.getByRole('button',{name:'全屏预览图表',exact:true}).click();
+  const viewer=page.getByRole('dialog',{name:'图片查看器',exact:true});
+  await expect(viewer).toBeVisible();
+  if(process.platform==='darwin')expect(await page.locator('.topbar').evaluate(element=>getComputedStyle(element).getPropertyValue('-webkit-app-region'))).toBe('no-drag');
+  const zoomIn=viewer.getByRole('button',{name:'放大图片',exact:true}),zoomBounds=await zoomIn.boundingBox();
+  await page.mouse.click(zoomBounds.x+zoomBounds.width/2,zoomBounds.y+3);
+  await expect(viewer.getByLabel('图片缩放比例')).toHaveText('125%');
+  const closeViewer=viewer.getByRole('button',{name:'关闭图片查看器',exact:true}),closeBounds=await closeViewer.boundingBox();
+  await page.mouse.click(closeBounds.x+closeBounds.width/2,closeBounds.y+3);await expect(viewer).toHaveCount(0);
+  if(process.platform==='darwin')expect(await page.locator('.topbar').evaluate(element=>getComputedStyle(element).getPropertyValue('-webkit-app-region'))).toBe('drag');
   await page.reload();
   await page.locator('.workspace .unified-composer').getByRole('button',{name:'切换模型',exact:true}).click();
   await page.getByRole('menuitemradio',{name:'Desktop Stub',exact:true}).click();

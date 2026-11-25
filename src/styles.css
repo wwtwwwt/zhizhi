@@ -596,10 +596,16 @@ html.native-sidebar-blur[data-theme] .sidebar{background:var(--material-surface)
 .markdown .rich-code-block>pre{margin:0;border:0;border-radius:0;padding:32px 12px 12px}
 .code-block-tools{position:absolute;right:9px;top:7px;z-index:1;display:flex;align-items:center;gap:7px;font:11px/18px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--neutral-3,#888);user-select:none}
 .code-block-tools button{display:grid;place-items:center;width:20px;height:20px;padding:2px;border-radius:4px;color:inherit}.code-block-tools button:hover{color:var(--neutral-1,#303030);background:var(--neutral-7,#eee)}
-.code-visual-preview{padding:36px 16px 16px;overflow:auto;max-height:650px;text-align:center}.code-visual-preview img{display:block;max-width:100%;height:auto;margin:auto}
+.code-visual-preview{padding:36px 0 12px;text-align:center}
+.diagram-scroll{overflow:auto;max-height:min(55vh,420px);min-height:0;padding:0 16px;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--neutral-6,#ddd) transparent}
+.diagram-scroll img{display:block;max-width:none;max-height:none;margin:auto;cursor:zoom-in}
+.diagram-controls{position:absolute;top:7px;left:9px;display:flex;align-items:center;gap:2px;color:var(--neutral-3,#888);user-select:none}
+.diagram-controls button{display:grid;place-items:center;padding:3px;width:20px;height:20px;border-radius:4px}.diagram-controls button:hover{color:var(--neutral-1,#303030);background:var(--neutral-7,#eee)}.diagram-controls output{font:10px/20px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-width:33px}
 .html-code-preview{display:block;width:100%;height:360px;margin-top:32px;border:0;background:var(--reading-surface)}.code-preview-note{display:block;padding:32px 12px 0;font-size:12px;color:var(--neutral-3,#888)}
 .security-heading{font-size:13px;margin:24px 0 6px;font-weight:550}.security-description{display:block;margin-top:4px;font-size:11px;color:var(--neutral-3,#888)}
 
 /* Native draggable areas otherwise remain active over HTML dialogs on macOS. */
 .branch-dialog,.manage-dialog,.branch-dialog button{-webkit-app-region:no-drag}
-html.native-mac-sidebar:has(.branch-dialog,.manage-dialog) .topbar,html.native-mac-sidebar:has(.branch-dialog,.manage-dialog) .sidebar-brand,html.native-mac-sidebar:has(.branch-dialog,.manage-dialog) .sidebar:before{-webkit-app-region:no-drag}
+html.native-mac-sidebar:has(.branch-dialog,.manage-dialog,.image-viewer) .topbar,html.native-mac-sidebar:has(.branch-dialog,.manage-dialog,.image-viewer) .sidebar-brand,html.native-mac-sidebar:has(.branch-dialog,.manage-dialog,.image-viewer) .sidebar:before{-webkit-app-region:no-drag}
+
+.image-viewer,.image-viewer-controls,.image-viewer-controls button{-webkit-app-region:no-drag}

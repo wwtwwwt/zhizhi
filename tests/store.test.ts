@@ -536,3 +536,21 @@ test('personalized reply prompt persists, applies to root and branch, and resets
   s.saveSettings({...s.settings(),replySystem:null});
   expect(s.context(stream)[0]).toEqual(original);
 });
+
+
+test('branch sizes count visible nested messages and branches, excluding archived versions',()=>{
+  const {stream,node}=root('分支规模统计');
+  const branch=s.createBranch(node.id,0,2,'分支','一级问题',uuid());finish(branch,'一级回答');
+  const childNode=s.stream(branch.streamId).messages[1].slots[0].node;
+  const child=s.createBranch(childNode.id,0,2,'一级','子级笔记',uuid(),'note');
+  const noteNode=s.stream(child.streamId).messages[0].slots[0].node;
+  const grandchild=s.createBranch(noteNode.id,0,2,'子级','孙级问题',uuid());finish(grandchild,'孙级回答');
+  const sizes=()=>s.stream(stream).messages[1].slots[0].anchors[0].size;
+  expect(sizes()).toEqual({messages:5,branches:2});
+  s.changeBlock(childNode.slot_id,childNode.id,'新的版本');
+  expect(sizes()).toEqual({messages:2,branches:0});
+  s.switchVersion(childNode.slot_id,childNode.id,s.need('block_slots',childNode.slot_id).active_node_id);
+  expect(sizes()).toEqual({messages:5,branches:2});
+  s.deleteBranch(child.branch!.id);
+  expect(sizes()).toEqual({messages:2,branches:0});
+});

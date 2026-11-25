@@ -609,3 +609,5 @@ html.native-sidebar-blur[data-theme] .sidebar{background:var(--material-surface)
 html.native-mac-sidebar:has(.branch-dialog,.manage-dialog,.image-viewer) .topbar,html.native-mac-sidebar:has(.branch-dialog,.manage-dialog,.image-viewer) .sidebar-brand,html.native-mac-sidebar:has(.branch-dialog,.manage-dialog,.image-viewer) .sidebar:before{-webkit-app-region:no-drag}
 
 .image-viewer,.image-viewer-controls,.image-viewer-controls button{-webkit-app-region:no-drag}
+
+.branch-preview .preview-size{display:block;font-size:10px;line-height:15px;color:var(--neutral-3,#888);font-weight:400;white-space:normal}

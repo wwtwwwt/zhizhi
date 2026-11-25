@@ -27,7 +27,31 @@ export async function api<T = { ok: boolean }>(path: string, method = 'GET', bod
   return data as T;
 }
 export async function refreshSessions() { const sessions = await api<Session[]>('/sessions'); patch({ sessions }); return sessions; }
-export async function loadStream(id: string) { const stream = await api<Stream>(`/streams/${id}`); if (deletedStreams.has(id)) throw new Error('分支已删除'); patch({ streams: { ...state.streams, [id]: stream } }); return stream; }
+export async function loadStream(id: string) {
+  const stream = await api<Stream>(`/streams/${id}`);
+  if (deletedStreams.has(id)) throw new Error('分支已删除');
+  const streams = { ...state.streams, [id]: stream };
+  if (stream.branchSizes) for (const [key, cached] of Object.entries(streams)) {
+    if (cached.session_id !== stream.session_id) continue;
+    let changed = false;
+    const messages = cached.messages.map(message => {
+      let messageChanged = false;
+      const slots = message.slots.map(slot => {
+        let slotChanged = false;
+        const anchors = slot.anchors.map(anchor => {
+          const size = stream.branchSizes![anchor.stream_id];
+          if (!size || size.messages === anchor.size?.messages && size.branches === anchor.size.branches) return anchor;
+          changed = messageChanged = slotChanged = true;
+          return { ...anchor, size };
+        });
+        return slotChanged ? { ...slot, anchors } : slot;
+      });
+      return messageChanged ? { ...message, slots } : message;
+    });
+    if (changed) streams[key] = { ...cached, messages };
+  }
+  patch({ streams }); return streams[id];
+}
 export async function loadSettings() { const settings = await api<Settings>('/settings'); patch({ settings }); return settings; }
 export async function loadSearchSettings() { const searchSettings = await api<SearchSettings>('/search-settings'); patch({ searchSettings }); return searchSettings; }
 export async function loadModels() { const models = await api<ModelConfig[]>('/models'); patch({ models }); return models; }

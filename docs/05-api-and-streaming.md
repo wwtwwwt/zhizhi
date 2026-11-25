@@ -94,3 +94,5 @@ API面向本机应用，不支持任意跨域访问。模型协议已在本机st
 模型用量统计：GET /usage?days=30|90|365查询按日／模型聚合；PUT /usage {enabled}切换，关闭必须附confirmClear:true。生成流及联网循环内部读取服务商usage，不作为正文事件展示；详情见[17](17-model-usage.md)。
 
 `POST /api/models/:id/copy`直接复制模型完整配置和服务端密钥，返回不含密钥的新模型；副本名称自动避重，不发起外部模型请求，固定模拟模型禁止复制。
+
+流响应的anchor.size提供{messages,branches}，为当前可见版本下整棵分支树规模；branchSizes按streamId携带同会话规模索引，供客户端刷新祖先侧栏提示，不持久化。

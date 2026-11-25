@@ -132,6 +132,22 @@ export class Store {
     return this.all('SELECT * FROM block_slots WHERE message_id=? AND deleted_at IS NULL ORDER BY ordinal', messageId);
   }
   assertVisible(slot: Row) { if (!this.visibleSlots(slot.message_id).some(s => s.id === slot.id)) throw new AppError(409, 'STALE_VERSION', '内容已变化，请从当前显示的版本操作'); }
+  branchSizes(sessionId: string) {
+    // One aggregate for the session, not one traversal per sidebar label.
+    // Follow active, visible slots so archived versions do not inflate the size.
+    const rows = this.all(`WITH RECURSIVE tree(root,id) AS (
+      SELECT id,id FROM streams WHERE session_id=?
+      UNION
+      SELECT t.root,b.stream_id FROM tree t
+      JOIN messages m ON m.stream_id=t.id AND m.status!='deleted'
+      JOIN block_slots s ON s.message_id=m.id AND s.deleted_at IS NULL
+      JOIN branches b ON b.source_node_id=s.active_node_id
+    ), totals AS (
+      SELECT m.stream_id,COUNT(*) AS count FROM messages m JOIN streams s ON s.id=m.stream_id WHERE s.session_id=? AND m.status!='deleted' GROUP BY m.stream_id
+    ) SELECT t.root,SUM(COALESCE(m.count,0)) AS messages,COUNT(*)-1 AS branches
+      FROM tree t LEFT JOIN totals m ON m.stream_id=t.id GROUP BY t.root`, sessionId, sessionId);
+    return Object.fromEntries(rows.map(row => [row.root, { messages: Number(row.messages), branches: Number(row.branches) }]));
+  }
   branchPreview(streamId: string): NonNullable<Anchor['preview']> {
     const first = (role: string) => this.one("SELECT * FROM messages WHERE stream_id=? AND role=? AND status!='deleted' ORDER BY ordinal LIMIT 1", streamId, role);
     const snippet = (message?: Row) => !message ? '' : ['complete','stopped','error','interrupted'].includes(message.status)
@@ -191,17 +207,18 @@ export class Store {
   }
   stream(streamId: string): Stream {
     const stream = this.need('streams', streamId);
+    const branchSizes = this.branchSizes(stream.session_id);
     const messages = this.all("SELECT * FROM messages WHERE stream_id=? AND status!='deleted' ORDER BY ordinal", streamId).map(m => ({ ...m, attachments: attachmentInfo(this, m.id),
       slots: this.visibleSlots(m.id).map(s => {
         const node = this.need('content_nodes', s.active_node_id) as ContentNode;
         return { ...s, meta: JSON.parse(this.one('SELECT meta_json FROM node_layout WHERE node_id=?', node.id)?.meta_json || s.render_meta_json), node,
           versions: this.all("SELECT * FROM content_nodes WHERE slot_id=? AND status='available' ORDER BY version_no", s.id),
-          anchors: this.all('SELECT * FROM branches WHERE source_node_id=? ORDER BY start_offset', node.id).map(a => ({ ...a, preview: this.branchPreview(a.stream_id) })),
+          anchors: this.all('SELECT * FROM branches WHERE source_node_id=? ORDER BY start_offset', node.id).map(a => ({ ...a, size: branchSizes[a.stream_id], preview: this.branchPreview(a.stream_id) })),
           proposals: this.all("SELECT * FROM rewrite_proposals WHERE source_node_id=? AND status='pending'", node.id).map(p => ({ id: p.id, node: this.need('content_nodes', p.candidate_node_id), markdown: this.need('generations', p.generation_id).draft_markdown })),
         } as Slot;
       }),
     }));
-    return { ...stream, messages, source: this.one('SELECT b.*,m.stream_id AS parent_stream_id FROM branches b JOIN content_nodes n ON n.id=b.source_node_id JOIN block_slots s ON s.id=n.slot_id JOIN messages m ON m.id=s.message_id WHERE b.stream_id=?', streamId), pendingRewrites: this.all("SELECT id,source_node_id,status,draft_markdown FROM generations WHERE stream_id=? AND kind='rewrite' AND status IN ('queued','streaming')", streamId) } as Stream;
+    return { ...stream, messages, branchSizes, source: this.one('SELECT b.*,m.stream_id AS parent_stream_id FROM branches b JOIN content_nodes n ON n.id=b.source_node_id JOIN block_slots s ON s.id=n.slot_id JOIN messages m ON m.id=s.message_id WHERE b.stream_id=?', streamId), pendingRewrites: this.all("SELECT id,source_node_id,status,draft_markdown FROM generations WHERE stream_id=? AND kind='rewrite' AND status IN ('queued','streaming')", streamId) } as Stream;
   }
   finalizeMessage(messageId: string, markdown: string) {
     const blocks = splitMarkdown(markdown);

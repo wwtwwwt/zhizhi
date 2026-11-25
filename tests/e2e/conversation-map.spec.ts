@@ -49,6 +49,7 @@ test('map panel opens below topbar, previews dots and navigates root and nested 
   await page.evaluate(id => localStorage.setItem('lastSession', id), imported.id);
   await page.reload();
   const toggle = page.getByRole('button', { name: '对话地图', exact: true });
+  await expect(page.locator(`.workspace [data-preview-branch="${branch.branch.id}"] .preview-size`)).toHaveText('3 条消息 · 1 个子分支');
   expect(await page.locator('.workspace .conversation-reading').evaluate(element=>getComputedStyle(element).maskImage)).toContain('calc(100% - 4px)');
   const readingBefore = await page.locator('.workspace .conversation-scroll').boundingBox();
   await toggle.click();

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useId, useState, useRef, useCallback } from 'react';
-import { Eye, EyeOff, Minus, Plus, RotateCcw, Maximize2 } from 'lucide-react';
+import { Eye, EyeOff, Copy, Minus, Plus, RotateCcw, Maximize2 } from 'lucide-react';
 import DOMPurify from 'dompurify';
-import { useAppState } from './client';
+import { useAppState, notify } from './client';
 import { ImageViewer } from './ImageViewer';
 
 export function RichCodeBlock({language, value, children, streaming}: {language?: string | null; value: string; children: React.ReactNode; streaming: boolean}) {
@@ -10,8 +10,14 @@ export function RichCodeBlock({language, value, children, streaming}: {language?
   const supported = ['mermaid','svg','html'].includes(lang);
   const allowed = supported && (lang !== 'html' || settings?.htmlPreview !== false);
   const [source, setSource] = useState(false);
-  return <div className="rich-code-block">
-    <div className="code-block-tools" contentEditable={false} onMouseDown={e=>e.stopPropagation()} onMouseUp={e=>e.stopPropagation()}><span>{lang}</span>{supported && <button type="button" disabled={!allowed} aria-label={source ? '预览代码块' : '查看代码块源码'} title={!allowed ? 'HTML 预览已在安全性设置中关闭' : source ? '预览' : '源码'} aria-pressed={!source && allowed} onClick={e=>{e.stopPropagation();setSource(!source);}}>{source ? <Eye size={14}/> : <EyeOff size={14}/>}</button>}</div>
+  const tools=useRef<HTMLDivElement>(null), block=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{
+    const element=tools.current;if(!element)return;
+    const update=()=>block.current?.style.setProperty('--code-tools-width',`${Math.ceil(element.getBoundingClientRect().width)+22}px`);
+    const observer=new ResizeObserver(update);observer.observe(element);update();return()=>observer.disconnect();
+  },[]);
+  return <div className="rich-code-block" ref={block}>
+    <div className="code-block-tools" ref={tools} data-selection-ignore="" contentEditable={false} onMouseDown={e=>e.stopPropagation()} onMouseUp={e=>e.stopPropagation()}><span>{lang}</span><button type="button" aria-label="复制全部代码" title="复制全部代码" onClick={event=>{event.stopPropagation();void navigator.clipboard.writeText(value).then(()=>notify('代码已复制')).catch(()=>notify('复制失败'));}}><Copy size={14}/></button>{supported && <button type="button" disabled={!allowed} aria-label={source ? '预览代码块' : '查看代码块源码'} title={!allowed ? 'HTML 预览已在安全性设置中关闭' : source ? '预览' : '源码'} aria-pressed={!source && allowed} onClick={e=>{e.stopPropagation();setSource(!source);}}>{source ? <Eye size={14}/> : <EyeOff size={14}/>}</button>}</div>
     {allowed && !source ? <CodePreview language={lang} value={value} streaming={streaming} fallback={<pre><code>{children}</code></pre>}/> : <pre><code>{children}</code></pre>}
   </div>;
 }
@@ -59,7 +65,7 @@ function CodePreview({language,value,streaming,fallback}: {language:string;value
     })(),streaming?450:0);
     return ()=>{active=false;clearTimeout(timer);};
   },[key,language,value,dark,id,streaming]);
-  if(result?.key!==key || result.error) return <>{result?.key===key && !streaming && <span className="code-preview-note">暂时无法预览，请检查源码。</span>}{fallback}</>;
+  if(result?.key!==key || result.error) return <>{result?.key===key && !streaming && <span className="code-preview-note" data-selection-ignore="">暂时无法预览，请检查源码。</span>}{fallback}</>;
   if(result.url)return <DiagramPreview key={key} url={result.url} width={result.width!} height={result.height!} alt={language==='mermaid'?'Mermaid 图表':'SVG 图形'}/>;
   const csp="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'";
   const html=`<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${csp}"><style>:root{color-scheme:${dark?'dark':'light'}}body{margin:16px;background:${dark?'#202020':'#fcfcfc'};color:${dark?'#dedede':'#303030'};font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow-wrap:anywhere}img,svg{max-width:100%}</style></head><body>${result.html || ''}</body></html>`;
@@ -79,7 +85,7 @@ function DiagramPreview({url,width,height,alt}:{url:string;width:number;height:n
   },[width,height]);
   const adjust=(factor:number)=>setZoom(value=>Math.max(.25,Math.min(4,value*factor)));
   return <div className="code-visual-preview" ref={area}>
-    <div className="diagram-controls" role="group" aria-label="图表显示" onMouseDown={event=>event.stopPropagation()} onMouseUp={event=>event.stopPropagation()}>
+    <div className="diagram-controls" data-selection-ignore="" role="group" aria-label="图表显示" onMouseDown={event=>event.stopPropagation()} onMouseUp={event=>event.stopPropagation()}>
       <button type="button" aria-label="缩小图表" title="缩小" disabled={zoom<=.25} onClick={()=>adjust(1/1.25)}><Minus size={13}/></button>
       <output aria-label="图表缩放比例">{Math.round(zoom*100)}%</output>
       <button type="button" aria-label="放大图表" title="放大" disabled={zoom>=4} onClick={()=>adjust(1.25)}><Plus size={13}/></button>

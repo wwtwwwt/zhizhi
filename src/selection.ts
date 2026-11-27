@@ -1,6 +1,8 @@
 import { rawMarkdownSlice } from '../shared/markdown';
+const ignored = (node: Node) => node instanceof Element && node.hasAttribute('data-selection-ignore');
 // Math's rendered DOM is decorative; data-select-length provides its canonical width.
 function textLength(node: Node): number {
+  if (ignored(node)) return 0;
   if (node.nodeType === Node.TEXT_NODE) return node.textContent?.length || 0;
   if (node instanceof HTMLElement && node.dataset.math !== undefined) return Number(node.dataset.selectLength);
   return [...node.childNodes].reduce((n, child) => n + textLength(child), 0);
@@ -9,6 +11,10 @@ export function canonicalOffset(body: HTMLElement, target: Node, offset: number,
   let count = 0, found = false;
   const walk = (node: Node) => {
     if (found) return;
+    if (ignored(node)) {
+      if (node === target || node.contains(target)) found = true;
+      return;
+    }
     if (node instanceof HTMLElement && node.dataset.math !== undefined) {
       if (node === target || node.contains(target)) { count += edge === 'end' ? Number(node.dataset.selectLength) : 0; found = true; } else count += textLength(node);
     } else if (node === target) {
@@ -29,6 +35,7 @@ export function normalizeFormulaRange(range: Range, body: HTMLElement): Range {
 }
 export function selectedPlainText(range: Range): string {
   const fragment = range.cloneContents();
+  fragment.querySelectorAll('[data-selection-ignore]').forEach(element=>element.remove());
   fragment.querySelectorAll<HTMLElement>('[data-math]').forEach(el => el.replaceWith(document.createTextNode(el.dataset.mathSource || '')));
   return fragment.textContent || '';
 }

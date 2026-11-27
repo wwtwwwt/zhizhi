@@ -16,7 +16,7 @@ test('rich code defaults to isolated preview, toggles source and respects HTML s
   await blocks.nth(0).getByRole('button',{name:'查看代码块源码',exact:true}).click();await expect(blocks.nth(0).locator('pre')).toContainText('graph TD');
   await blocks.nth(0).getByRole('button',{name:'预览代码块',exact:true}).click();await expect(blocks.nth(0).locator('img')).toBeVisible();
   await expect(blocks.nth(3).locator('.code-block-tools')).toHaveText('python');
-  await expect(blocks.nth(3).getByRole('button')).toHaveCount(0);
+  await expect(blocks.nth(3).getByRole('button',{name:'复制全部代码',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'设置',exact:true}).click();await page.getByRole('tab',{name:'通用',exact:true}).click();
   await page.getByRole('combobox',{name:'外观',exact:true}).selectOption('dark');
   await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
@@ -67,4 +67,42 @@ test('tall Mermaid fits the document, zooms and opens the shared full-screen vie
   await page.keyboard.press('Escape');await expect(viewer).toHaveCount(0);
   await image.click();await expect(viewer).toBeVisible();
   await viewer.getByRole('button',{name:'关闭图片查看器',exact:true}).click();await expect(viewer).toHaveCount(0);
+});
+
+
+test('code selection ignores toolbar labels and copies the exact selected source',async({page,request})=>{
+  const code='tx = scip.getTransformedVar(x)\nprint(tx.getStatus())';
+  const session=await(await request.post('/api/documents/import',{data:{name:'代码复制.md',markdown:'```python\n'+code+'\n```\n\n后面的正文。',resources:[]}})).json();
+  await page.goto('/');await page.evaluate(id=>localStorage.setItem('lastSession',id),session.id);await page.reload();
+  await page.evaluate(()=>{Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async(text:string)=>{(window as any).__copiedCode=text;}}});});
+  const block=page.locator('.workspace .rich-code-block');
+  const select=async(text:string)=>{
+    await block.locator('code').evaluate((element,text)=>{
+      const leaf=element.querySelector('[data-offset]')!.firstChild!;
+      const start=leaf.textContent!.indexOf(text),range=document.createRange();
+      range.setStart(leaf,start);range.setEnd(leaf,start+text.length);
+      getSelection()!.removeAllRanges();getSelection()!.addRange(range);
+      element.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));
+    },text);
+  };
+  await select('getStatus');
+  const toolbar=page.getByRole('toolbar',{name:'选区操作',exact:true});
+  await toolbar.getByRole('button',{name:'复制',exact:true}).click();
+  expect(await page.evaluate(()=>(window as any).__copiedCode)).toBe('getStatus');
+  // A normal copy event must use the same canonical offsets as the popover.
+  const clipboard=await block.locator('code').evaluate(element=>{
+    const transfer=new DataTransfer(),event=new ClipboardEvent('copy',{bubbles:true,cancelable:true,clipboardData:transfer});
+    element.dispatchEvent(event);return transfer.getData('text/plain');
+  });
+  expect(clipboard).toBe('getStatus');
+  await select('scip.getTransformedVar');
+  await toolbar.getByRole('button',{name:'复制',exact:true}).click();
+  expect(await page.evaluate(()=>(window as any).__copiedCode)).toBe('scip.getTransformedVar');
+  await block.getByRole('button',{name:'复制全部代码',exact:true}).click();
+  expect(await page.evaluate(()=>(window as any).__copiedCode)).toBe(code);
+  const spacing=await block.evaluate(element=>{
+    const pre=element.querySelector('pre')!,code=pre.querySelector('code')!,tools=element.querySelector('.code-block-tools')!;
+    return {padding:parseFloat(getComputedStyle(pre).paddingTop),top:code.getBoundingClientRect().top-element.getBoundingClientRect().top,right:tools.getBoundingClientRect().left};
+  });
+  expect(spacing.padding).toBeLessThanOrEqual(10);expect(spacing.top).toBeLessThan(18);
 });

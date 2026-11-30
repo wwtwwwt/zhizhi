@@ -68,4 +68,4 @@ HTML 表格与行内标签通过共享安全 AST 渲染，保留原始源码位�
 
 更新检查沿用settings表：preferences.updateNotifications控制提醒与启动自动检查，release-check保存尝试时间及已知Release缓存，无新增表；全量清空同时删除。详见10。
 
-全局记忆使用数据目录下memory/MEMORY.md及topics/主题Markdown文件，不新增表。preferences.memoryEnabled默认true，settings.memory-epoch撤销旧任务访问。文件纳入storageInfo及全量清空，删除聊天独立于记忆，详见[18](18-memory.md)。
+全局记忆使用数据目录下模型维护的常驻memory/MEMORY.md及按研究方向自定义分类的topics/主题Markdown文件，不新增表。preferences.memoryEnabled默认true，settings.memory-epoch撤销旧任务访问。文件纳入storageInfo及全量清空，删除聊天独立于记忆，详见[18](18-memory.md)。

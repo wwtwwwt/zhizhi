@@ -41,7 +41,7 @@ Electron桌面版及本地Web预览已实现，应用名枝知／zhizhi，macOS�
 
 ## 当前实现
 
-React19／TypeScript／Vite、Express5、Node24内置SQLite；服务端与前端共用Markdown AST、选区位置规范及SSE解析。模型支持Chat Completions／Responses／Anthropic Messages，apiType及可选authType存现有模型JSON，未指定apiType时为chat；统一请求／事件转换在server/providers/protocol.ts，共用chat.ts流式生命周期。Responses每次发完整上下文、store=false，不依赖服务端会话；Messages独立system及图片source。默认固定模拟模型，无新表。联网自动模式使用AI SDK Core执行DeepSeek／Tavily／Exa MCP搜索读取循环，三种API均可用；工具协议、网页及执行记录仅本轮保留，不持久化，无新增表。记忆默认开启，和联网独立组成同一工具循环；只有两者都关闭才走原单次请求。记忆使用memory/MEMORY.md生成索引及topics/主题文件，无新表，复用当前对话模型；fake不读写记忆。
+React19／TypeScript／Vite、Express5、Node24内置SQLite；服务端与前端共用Markdown AST、选区位置规范及SSE解析。模型支持Chat Completions／Responses／Anthropic Messages，apiType及可选authType存现有模型JSON，未指定apiType时为chat；统一请求／事件转换在server/providers/protocol.ts，共用chat.ts流式生命周期。Responses每次发完整上下文、store=false，不依赖服务端会话；Messages独立system及图片source。默认固定模拟模型，无新表。联网自动模式使用AI SDK Core执行DeepSeek／Tavily／Exa MCP搜索读取循环，三种API均可用；工具协议、网页及执行记录仅本轮保留，不持久化，无新增表。记忆默认开启，和联网独立组成同一工具循环；只有两者都关闭才走原单次请求。记忆使用模型维护的常驻memory/MEMORY.md及按需读取的topics/主题文件，子主题索引运行时生成，无新表，复用当前对话模型；fake不读写记忆。
 
 数据默认`.learnhelper/`，LEARNHELPER_DATA_DIR覆盖。server/schema.sql直接初始化，无旧开发库升级；当前结构正常重启保留数据，残留任务恢复interrupted。浏览器预览Key存secrets.json的modelKeys；桌面版通过注入SecretCodec使用safeStorage加密同文件，权限0600，不返回前端。开发与正式桌面数据分别存系统应用数据目录的zhizhi-development／zhizhi，不自动迁移预览数据。
 
@@ -201,4 +201,6 @@ Markdown硬换行仅渲染保留偏移的newline，取消与br重复导致的空
 
 2026-11-27：代码块源码顶部padding恢复8px，语言／复制／预览工具栏仅横向预留避免额外空行；所有代码块添加复制全部代码（正文无围栏）。data-selection-ignore排除工具栏／图表操作／预览提示，不再污染canonicalOffset及选区复制／追问偏移。3项无截图代码块检查及类型／生产构建通过，覆盖截图getStatus选区浮窗与copy事件、另一处选区及全代码复制、顶部间距和已有预览。
 
-2026-11-30：用户完整确认并要求实现轻量全局记忆。MemoryRegistry维护主题Markdown、条目稳定ID／revision／来源／证据／推测类别，原子替换主题并生成MEMORY索引；运行时最多5000字符索引按问题相关性及更新排序，memory_search／read／update／delete复用AI SDK及共享12工具／8请求／3分钟上限，无后台整理／独立模型／向量／旧聊天回扫／能力兼容。总开关默认true，fake维持原模拟；重构只读。工具修改立即持久，关闭／清空轮换epoch阻止旧任务回填；删除最后条目删除主题、删除部分条目重建摘要防残留。设置记忆页自动保存、分类搜索、来源跳转、冲突保留草稿、删除及确认清空；文件纳入空间统计和全量清空。82项相关代码检查、8项无截图浏览器检查、类型／生产／Electron主进程构建及macOS临时数据桌面检查通过，含重启后主题保持；仅本机stub与合成资料，实际供应商及长期记忆质量待验收。
+2026-11-30：用户完整确认并要求实现轻量全局记忆。MemoryRegistry维护常驻MEMORY主Markdown、自由分类的研究主题及条目稳定ID／revision／来源／证据／推测类别，原子替换；主正文完整常驻，只有子主题最多5000字符索引按相关性及更新排序，memory_search／read／update／delete复用AI SDK及共享12工具／8请求／3分钟上限，无后台整理／独立模型／向量／旧聊天回扫／能力兼容。总开关默认true，fake维持原模拟；重构只读。工具修改立即持久，关闭／清空轮换epoch阻止旧任务回填；删除最后条目删除主题、删除部分条目重建摘要防残留。设置记忆页自动保存、分类搜索、来源跳转、冲突保留草稿、删除及确认清空；文件纳入空间统计和全量清空。82项相关代码检查、8项无截图浏览器检查、类型／生产／Electron主进程构建及macOS临时数据桌面检查通过，含重启后主题保持；仅本机stub与合成资料，实际供应商及长期记忆质量待验收。
+
+2026-11-30：按用户修正，MEMORY.md改为模型管理的常驻正文，不再由主题摘要生成／覆盖；每轮完整提供正文及revision，4000字符保存上限超出明确报错，只有研究子主题索引按相关性筛选。memory_read/update/delete支持main，主正文用content完整编辑；category与section改为自由文本，由模型按研究方向／学科／项目管理。设置增加常驻文档编辑卡，分类下拉从实际主题生成，条目分组自由填写。旧生成索引仅首次转换，原偏好提升主文档、主题文件保留，长偏好保留原文件并给提炼提示。64项相关代码检查、3项无截图记忆界面检查、类型／生产／Electron主进程构建和macOS桌面重启持久化检查通过；未调用真实模型。

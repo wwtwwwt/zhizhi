@@ -145,4 +145,4 @@ replySystem支持设置→系统提示词中的全局覆盖，保存在preferenc
 
 默认replySystem告知模型支持Mermaid，并由模型按解释需要选择使用；使用mermaid围栏。SVG／HTML为无脚本、无外部资源的静态围栏预览。用户已自定义的提示词不会被覆盖，恢复默认后可获得此说明。
 
-记忆模板：memorySystem约束按需读写、分类、事实／推测、证据与合并；memoryIndex仅一个index插槽且一次替换；memoryReadOnly约束重构候选仅可读取；memorySearchTool／memoryReadTool／memoryUpdateTool／memoryDeleteTool为四个内置工具说明。独立于replySystem及用户自定义提示词，不把文件内容提升为系统指令。
+记忆模板：memorySystem约束精简常驻主文档与研究子主题分工、模型自由分类、按需读写、事实／推测、证据与合并；memoryIndex仅一个index插槽且一次替换；memoryReadOnly约束重构候选仅可读取；memorySearchTool／memoryReadTool／memoryUpdateTool／memoryDeleteTool为四个内置工具说明。独立于replySystem及用户自定义提示词，不把文件内容提升为系统指令。

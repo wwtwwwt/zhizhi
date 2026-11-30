@@ -97,4 +97,6 @@ API面向本机应用，不支持任意跨域访问。模型协议已在本机st
 
 流响应的anchor.size提供{messages,branches}，为当前可见版本下整棵分支树规模；branchSizes按streamId携带同会话规模索引，供客户端刷新祖先侧栏提示，不持久化。
 
-记忆管理接口、文件revision及epoch规则见[18](18-memory.md)。生成settings_json增加memoryEnabled／memoryEpoch快照；memory-progress SSE仅保留本轮已读取／更新／删除的轻量状态，不把记忆正文及工具协议写入原context_json。联网或记忆任一启用即进入同一AI SDK循环。
+记忆管理接口、文件revision及epoch规则见[18](18-memory.md)。生成settings_json增加memoryEnabled／memoryEpoch快照；memory-progress SSE仅保留本轮已读取／更新／删除的轻量状态，不把运行时记忆正文及工具协议写入原context_json。联网或记忆任一启用即进入同一AI SDK循环。
+
+主文档通过GET／PUT /api/memory/main维护，revision冲突处理与主题相同。memory_update的topicId="main"使用content更新完整Markdown；主题category和条目section不再是固定枚举。主正文完整常驻，只有子主题索引可按相关性省略。

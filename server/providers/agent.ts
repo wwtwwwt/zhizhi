@@ -62,7 +62,7 @@ export async function* streamAgent(options: { onUsageStart?:UsageStart; model: M
     const question=options.messages.filter(message=>message.role==='user').at(-1)?.content;
     const query=typeof question==='string'?question:question?.filter(part=>part.type==='text').map(part=>part.text).join(' ')||'';
     messages.unshift({role:'system',content:renderPrompt('memorySystem')+(memory.readonly?'\n'+renderPrompt('memoryReadOnly'):'')});
-    messages.splice(messages.findIndex(message=>message.role!=='system'),0,{role:'user',content:renderPrompt('memoryIndex',{index:memory.registry.index(query,Math.min(5000,Math.max(800,Math.floor(budget.limit*.08))))})});
+    messages.splice(messages.findIndex(message=>message.role!=='system'),0,{role:'user',content:renderPrompt('memoryIndex',{index:memory.registry.context(query,Math.min(5000,Math.max(800,Math.floor(budget.limit*.08))))})});
     memoryTools=createMemoryTools({...memory,signal,beforeTool,onProgress:options.onMemoryProgress,urls:()=>[...(search?.getSources().map(source=>source.url)||[]),...options.messages.flatMap(message=>{const text=typeof message.content==='string'?message.content:message.content.filter(part=>part.type==='text').map(part=>part.text).join('\n');return [...text.matchAll(/https?:[^\s"<>]+/g)].map(match=>match[0].replace(/[)\]。，,;]+$/g,''));})]});
   }
   let lastFinish = '', steps = 0;

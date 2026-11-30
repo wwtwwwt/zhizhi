@@ -1,4 +1,4 @@
-import { memoryUpdateSchema } from './memory-schema';
+import { memoryMainUpdateSchema, memoryUpdateSchema } from './memory-schema';
 import { validateParameters } from '../shared/models';
 import { withNetwork, nodeNetwork, type ProxyMode } from './network';
 import { publicSearchConfig, saveSearchConfig } from './search-config';
@@ -175,7 +175,9 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
   app.get('/api/updates', (_req,res) => res.json(updates.status()));
   app.post('/api/updates/check', async (req,res) => { const data=z.object({manual:z.boolean().default(false)}).parse(req.body); res.json(await updates.check(data.manual)); });
   app.get('/api/settings/reply-system', (_req, res) => res.json({ defaultPrompt: renderPrompt('replySystem') }));
-  app.get('/api/memory', (req,res)=>{res.set('Cache-Control','no-store').json({enabled:store.settings().memoryEnabled,index:store.memory.index(),topics:store.memory.list(String(req.query.q||''))});});
+  app.get('/api/memory', (req,res)=>{res.set('Cache-Control','no-store').json({enabled:store.settings().memoryEnabled,main:store.memory.readMain(),index:store.memory.index(),topics:store.memory.list(String(req.query.q||''))});});
+  app.get('/api/memory/main', (_req,res)=>res.set('Cache-Control','no-store').json(store.memory.readMain()));
+  app.put('/api/memory/main', (req,res)=>res.json(store.memory.updateMain(memoryMainUpdateSchema.parse(req.body))));
   app.get('/api/memory/sources/:id', (req,res)=>{const source=store.one('SELECT m.id,s.session_id FROM messages m JOIN streams s ON s.id=m.stream_id WHERE m.id=?',idParam(req));if(!source)throw new AppError(404,'MEMORY_SOURCE','来源对话已不存在');const map=store.conversationMap(source.session_id),message=map.messages.find(message=>message.id===source.id);if(!message)throw new AppError(404,'MEMORY_SOURCE','来源处于隐藏版本或已删除');res.set('Cache-Control','no-store').json({sessionId:source.session_id,map,message});});
   app.post('/api/memory/topics', (req,res)=>res.json(store.memory.update(memoryUpdateSchema.parse(req.body))));
   app.get('/api/memory/topics/:id', (req,res)=>res.set('Cache-Control','no-store').json(store.memory.sourceAvailability(store.memory.read(idParam(req)))));

@@ -11,18 +11,20 @@ import type {MemoryUpdate} from '../shared/memory';
 let dir:string,store:Store;
 beforeEach(()=>{dir=mkdtempSync(join(tmpdir(),'zhizhi-memory-'));store=new Store(dir);});
 afterEach(()=>{store.db.close();rmSync(dir,{recursive:true,force:true});});
-const input=():MemoryUpdate=>({title:'SCIP 学习',category:'learning',keywords:['SCIP','变量状态'],summary:'讨论变量状态与 LP 列的区别，仍需具体例子核对。',entries:[{section:'learning',kind:'inference',text:'可能需要结合代码解释。',evidence:'用户持续追问变量和列之间的关系，尚未确认掌握。',sources:[{excerpt:'变量是不是总有 LP 列？'}]}],removeEntryIds:[]});
+const input=():MemoryUpdate=>({title:'SCIP 学习',category:'运筹优化',keywords:['SCIP','变量状态'],summary:'讨论变量状态与 LP 列的区别，仍需具体例子核对。',entries:[{section:'学习进展与判断',kind:'inference',text:'可能需要结合代码解释。',evidence:'用户持续追问变量和列之间的关系，尚未确认掌握。',sources:[{excerpt:'变量是不是总有 LP 列？'}]}],removeEntryIds:[]});
 const tools=(extra:Partial<Parameters<typeof createMemoryTools>[0]>={})=>createMemoryTools({registry:store.memory,epoch:store.memory.epoch(),signal:new AbortController().signal,sources:[{messageId:randomUUID(),excerpt:'本轮用户提问'}],urls:()=>[],beforeTool:()=>{},...extra});
 const context={toolCallId:'test',messages:[]} as any;
-test('default-enabled file memory persists readable topics and rebuilds index without scanning history',()=>{
+test('main Markdown and free-form topics persist independently without rebuilding the main body',()=>{
  expect(store.settings().memoryEnabled).toBe(true);expect(store.memory.list()).toEqual([]);
  const topic=store.memory.update(input());
  const path=join(dir,'memory','topics',topic.id+'.md'),text=readFileSync(path,'utf8');
  expect(text).toContain('## 学习进展与判断');expect(text).toContain('模型推测');expect(text).toContain('## 来源');
- expect(store.memory.read(topic.id)).toEqual(topic);
- const index=join(dir,'memory','MEMORY.md');expect(readFileSync(index,'utf8')).toContain(topic.summary);
- writeFileSync(index,'broken');store.db.close();store=new Store(dir);
- expect(readFileSync(index,'utf8')).toContain(topic.id);expect(store.memory.read(topic.id)).toEqual(topic);
+ const main=store.memory.readMain();store.memory.updateMain({expectedRevision:main.revision,content:'## 表达偏好\n先举例，再讲原理。'});
+ const mainPath=join(dir,'memory','MEMORY.md'),before=readFileSync(mainPath,'utf8');
+ store.memory.update({...input(),category:'机器学习 / 图神经网络',title:'新的研究主题'});
+ expect(readFileSync(mainPath,'utf8')).toBe(before);store.db.close();store=new Store(dir);
+ expect(readFileSync(mainPath,'utf8')).toBe(before);expect(store.memory.read(topic.id)).toEqual(topic);
+ expect(store.memory.context('不相关的问题',100)).toContain('先举例，再讲原理。');
  expect(store.storageInfo().files.some(file=>file.name.endsWith(topic.id+'.md'))).toBe(true);
 });
 test('revision conflicts never lose updates; merging removes only specified entries',()=>{
@@ -57,7 +59,7 @@ test('rewrite exposes read tools only; path escapes and unavailable sources are 
  const service=tools();const bad=await service.memory_update!.execute!({...input(),entries:[{...input().entries[0],sources:[{messageId:randomUUID(),excerpt:'不是当前对话'}]}]},context) as any;
  expect(bad.code).toBe('MEMORY_SOURCE');expect(store.memory.list()).toEqual([]);
  expect(()=>store.memory.read('../../secrets')).toThrow('标识');
- store.memory.rebuildIndex();const id=randomUUID();symlinkSync(join(dir,'secrets.json'),join(dir,'memory','topics',id+'.md'));expect(()=>store.memory.read(id)).toThrow('符号链接');
+ store.memory.readMain();const id=randomUUID();symlinkSync(join(dir,'secrets.json'),join(dir,'memory','topics',id+'.md'));expect(()=>store.memory.read(id)).toThrow('符号链接');
 });
 test('deleting chats keeps memory and unavailable provenance, global clear removes it',()=>{
  const session=store.createSession(),task=store.appendQuestion(session.root_stream_id,'学习 SCIP',randomUUID());store.run("UPDATE generations SET status='streaming' WHERE id=?",task.generationId);store.finish(task.generationId,'回答');
@@ -93,4 +95,25 @@ test('forgetting entries removes stale summaries and deleting the final entry re
  store.memory.delete(first.id,first.revision,[first.entries[0].id]);
  const next=store.memory.read(first.id);expect(next.summary).not.toContain('秘密旧偏好');expect(store.memory.index()).not.toContain('秘密旧偏好');
  store.memory.delete(next.id,next.revision,[next.entries[0].id]);expect(store.memory.list()).toHaveLength(0);expect(()=>store.memory.read(next.id)).toThrow('不存在');
+});
+
+
+test('main is editable through the same tools and conflict checking, and is never silently truncated',async()=>{
+ const main=store.memory.readMain(),service=tools();
+ const updated=await service.memory_update!.execute!({topicId:'main',expectedRevision:main.revision,content:'## 通用约定\n解释时优先举例。',entries:[],removeEntryIds:[]},context) as any;
+ expect(updated.topicId).toBe('main');expect(store.memory.context('完全无关',80)).toContain('解释时优先举例。');
+ const read=await service.memory_read.execute!({topicId:'main',offset:0},context) as any;expect(read.content).toContain('优先举例');
+ expect(()=>store.memory.updateMain({expectedRevision:main.revision,content:'覆盖'})).toThrow('重新读取');
+ await service.memory_delete!.execute!({topicId:'main',expectedRevision:updated.revision},context);
+ expect(store.memory.readMain().content).toBe('');expect(store.memory.readMain().sources).toEqual([]);
+ expect(()=>store.memory.updateMain({expectedRevision:store.memory.readMain().revision,content:'字'.repeat(4001)})).toThrow('精简');
+ const tooLarge=await service.memory_update!.execute!({topicId:'main',expectedRevision:store.memory.readMain().revision,content:'字'.repeat(4001),entries:[],removeEntryIds:[]},context) as any;expect(tooLarge.code).toBe('MEMORY_MAIN_TOO_LARGE');
+});
+
+test('previous generated index promotes preferences once without deleting research topics',()=>{
+ const preference=store.memory.update({...input(),category:'preferences',title:'表达偏好',entries:[{...input().entries[0],kind:'user',text:'先举例。'}]});
+ const research=store.memory.update(input());
+ writeFileSync(join(dir,'memory','MEMORY.md'),'# 记忆索引\n旧自动生成内容');store.db.close();store=new Store(dir);
+ expect(store.memory.readMain().content).toContain('先举例。');expect(store.memory.readMain().content).not.toContain('SCIP');
+ expect(store.memory.read(research.id).id).toBe(research.id);expect(store.memory.read(preference.id).id).toBe(preference.id);
 });

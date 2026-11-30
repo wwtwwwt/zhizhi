@@ -73,3 +73,5 @@ HTML 渲染回归：tests/html.test.tsx 覆盖论文表格、上／下标、实�
 深色系统侧栏材质：macOS Electron无截图smoke检查应用／nativeTheme同步、深浅配色与hover、恢复system及关闭材质，通过生产／主进程构建；不生成界面截图，未实机验证Windows Acrylic颜色。
 
 多搜索供应商：51项相关代码检查及3项无截图界面检查通过，含本机Exa MCP初始化／调用／关闭、Tavily Search／Extract、密钥隔离及切换取消。生产／Electron主进程构建通过；真实服务搜索和抓取未调用。
+
+全局记忆专项：tests/memory.test.ts验证文件／索引、冲突、分页、撤销、路径、来源和清理；memory-agent.test.ts验证三协议记忆单独／联网混合循环、直接回答、失败保存、共享工具上限与只读重构；e2e/memory.spec.ts验证管理、自动保存、来源定位和并发冲突保留草稿。桌面smoke含主题文件跨重启保持。仅合成资料与stub，无真实收费模型调用。

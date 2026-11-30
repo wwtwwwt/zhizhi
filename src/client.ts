@@ -1,3 +1,4 @@
+import type { MemoryProgress } from '../shared/memory';
 import type { SearchSettings, SearchProgress } from '../shared/search';
 import type { UpdateStatus } from '../shared/updates';
 import { useSyncExternalStore } from 'react';
@@ -6,7 +7,7 @@ import { readSSE } from '../shared/sse';
 import type { ModelConfig } from '../shared/models';
 import type { GenerationResult, Session, Settings, Stream } from '../shared/types';
 
-type Job = { search?: SearchProgress; id: string; streamId: string; messageId?: string; nodeId?: string; kind: 'reply' | 'rewrite'; stopping?: boolean; text: string; reasoning: string; reasoningStartedAt?: number; reasoningEndedAt?: number };
+type Job = { memory?:MemoryProgress; search?: SearchProgress; id: string; streamId: string; messageId?: string; nodeId?: string; kind: 'reply' | 'rewrite'; stopping?: boolean; text: string; reasoning: string; reasoningStartedAt?: number; reasoningEndedAt?: number };
 type State = { searchSettings?: SearchSettings; updates?: UpdateStatus; checkingUpdates?: boolean; models: ModelConfig[]; sessions: Session[]; streams: Record<string, Stream>; settings: Settings | null; jobs: Record<string, Job>; toast: string; toastAction?: { label: string; run: () => Promise<void> } };
 let state: State = { models: [], sessions: [], streams: {}, settings: null, jobs: {}, toast: '' };
 const deletedStreams = new Set<string>();
@@ -70,6 +71,7 @@ export async function runGeneration(result: GenerationResult, kind: 'reply' | 'r
     let complete = false;
     for await (const event of readSSE(response.body)) {
       const data = JSON.parse(event.data);
+      if(event.event==='memory-progress'){const job=state.jobs[gid];if(job)patch({jobs:{...state.jobs,[gid]:{...job,memory:data}}});if(data.action==='updated'||data.action==='deleted')notify(data.action==='updated'?'已更新记忆':'已删除记忆');}
       if (event.event === 'search-progress') { const job = state.jobs[gid]; if (job) patch({ jobs: { ...state.jobs, [gid]: { ...job, search: data } } }); }
       if (event.event === 'delta') { const job = state.jobs[gid]; if (job) patch({ jobs: { ...state.jobs, [gid]: { ...job, text: job.text + data.text, reasoningEndedAt: job.reasoningStartedAt ? job.reasoningEndedAt ?? Date.now() : undefined } } }); }
       if (event.event === 'reasoning') { const job = state.jobs[gid]; if (job) patch({ jobs: { ...state.jobs, [gid]: { ...job, reasoning: job.reasoning + data.text, reasoningStartedAt: job.reasoningStartedAt ?? Date.now(), reasoningEndedAt: undefined } } }); }

@@ -123,11 +123,16 @@ try{
   await page.reload();
   await page.locator('.workspace .unified-composer').getByRole('button',{name:'切换模型',exact:true}).click();
   await page.getByRole('menuitemradio',{name:'Desktop Stub',exact:true}).click();
+  const memoryTopic=await page.evaluate(async()=>{
+    const response=await fetch('/api/memory/topics',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:'桌面记忆检查',category:'preferences',keywords:['示例'],summary:'优先具体例子',entries:[{section:'confirmed',kind:'user',text:'先用具体例子解释',evidence:'桌面合成测试',sources:[{excerpt:'先举例'}]}],removeEntryIds:[]})});
+    if(!response.ok)throw new Error(await response.text());return response.json();
+  });
   await close();expect((await fetch((hot?'http://127.0.0.1:3002':origin)+'/api/health').catch(()=>null))).toBe(null);
   const reopened=await launch();expect(new URL(reopened.url()).origin).toBe(origin);
   await expect(reopened.locator('.workspace .unified-composer').getByRole('button',{name:'切换模型',exact:true})).toHaveText('Desktop Stub');
   const models=await reopened.evaluate(async()=>await(await fetch('/api/models')).json());expect(models.find(m=>m.id===model.id).hasApiKey).toBe(true);
   // Reading hasApiKey exercises actual safeStorage decryption after a full app restart.
+  const restoredMemory=await reopened.evaluate(async id=>await(await fetch(`/api/memory/topics/${id}`)).json(),memoryTopic.id);expect(restoredMemory.entries[0].text).toBe('先用具体例子解释');
   expect(errors).toEqual([]);await close();
   console.log('Desktop smoke passed: runtime, authenticated API, encrypted keys, fake streaming, restart persistence, close-to-quit.',runtime);
 }finally{if(desktop)await desktop.close();vite?.kill('SIGTERM');await rm(dataDir,{recursive:true,force:true});}

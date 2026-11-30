@@ -1,3 +1,4 @@
+import { MemoryRegistry } from './memory';
 import { UsageRegistry, usageSchema } from './usage';
 import { searchConfig } from './search-config';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
@@ -20,12 +21,13 @@ export type Row = Record<string, any>;
 export class AppError extends Error { constructor(public status: number, public code: string, message: string) { super(message); } }
 const id = () => randomUUID();
 const now = () => new Date().toISOString();
-export const defaults: Settings = { htmlPreview:true, readingNavigation: 'auto', proxyMode: 'system', externalLinks:false, updateNotifications:true, sidebarBlur:false, replySystem:null, blurBackdrop:false, autoScroll:true, showOutline:true, theme: 'system', fakeDelay: 30, nickname: '你', fontSize:15, sendShortcut:'enter', confirmDeletion:true, stackDirection: 'up' };
+export const defaults: Settings = { memoryEnabled:true, htmlPreview:true, readingNavigation: 'auto', proxyMode: 'system', externalLinks:false, updateNotifications:true, sidebarBlur:false, replySystem:null, blurBackdrop:false, autoScroll:true, showOutline:true, theme: 'system', fakeDelay: 30, nickname: '你', fontSize:15, sendShortcut:'enter', confirmDeletion:true, stackDirection: 'up' };
 export class Store {
   db: DatabaseSync;
   models: ModelRegistry;
   secrets: Secrets;
   usage: UsageRegistry;
+  memory: MemoryRegistry;
   constructor(public dir: string, secretCodec?: SecretCodec) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(join(dir, 'learnhelper.sqlite'));
@@ -39,6 +41,7 @@ export class Store {
     this.usage = new UsageRegistry(this);
     this.secrets = new Secrets(dir, secretCodec);
     this.models = new ModelRegistry(this);
+    this.memory = new MemoryRegistry(this);
     this.tx(() => {
       this.run("UPDATE messages SET status='interrupted' WHERE status IN ('queued','streaming')");
       this.run("UPDATE generations SET status='interrupted',error_code='INTERRUPTED',finished_at=? WHERE status IN ('queued','streaming')", now());
@@ -58,6 +61,7 @@ export class Store {
   need(table: string, key: string): Row { const row = this.one(`SELECT * FROM ${table} WHERE id=?`, key); if (!row) throw new AppError(404, 'NOT_FOUND', '内容不存在，可能已被删除'); return row; }
   settings(): Settings { return { ...defaults, ...JSON.parse(this.one("SELECT value_json FROM settings WHERE key='preferences'")?.value_json || '{}') }; }
   saveSettings(value: Settings) {
+    if(this.memory && value.memoryEnabled !== this.settings().memoryEnabled)this.memory.invalidate();
     this.run("INSERT INTO settings VALUES('preferences',?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json", JSON.stringify(value));
     return this.settings();
   }
@@ -65,6 +69,7 @@ export class Store {
     const files = ['learnhelper.sqlite','learnhelper.sqlite-wal','learnhelper.sqlite-shm','secrets.json'].map(name => {
       const path = join(this.dir,name); return {name,path,bytes:existsSync(path) ? statSync(path).size : 0};
     });
+    files.push(...this.memory.files());
     const count = (table:string) => Number(this.one(`SELECT COUNT(*) AS n FROM ${table}`)!.n);
     return {mode:'local',path:this.dir,totalBytes:files.reduce((n,f)=>n+f.bytes,0),files,sessions:count('sessions'),messages:count('messages'),blocks:count('block_slots'),branches:count('branches'),attachments:count('attachments')+count('document_resources'),models:count('models')};
   }
@@ -77,6 +82,7 @@ export class Store {
         this.secrets.write({});
       });
     } catch(e) { if(oldSecret) writeFileSync(path,oldSecret,{mode:0o600}); throw e; }
+    this.memory.clear();
     this.db.exec('PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);');
     return {ok:true};
   }
@@ -274,7 +280,8 @@ export class Store {
     const enabled = webSearch === 'auto';
     if (enabled && !searchConfig(this.secrets).configured) throw new AppError(400, 'SEARCH_CONFIG_REQUIRED', '请先在供应商中配置联网搜索');
     if (enabled && model.provider === 'fake') throw new AppError(400, 'TOOLS_UNSUPPORTED', '模拟模式不支持联网，请选择真实模型');
-    const settings = { modelConfig: model, webSearch, ...(enabled ? { searchProvider: searchConfig(this.secrets).provider } : {}) };
+    const memoryEnabled = this.settings().memoryEnabled && model.provider !== 'fake';
+    const settings = { modelConfig: model, webSearch, memoryEnabled, ...(memoryEnabled ? {memoryEpoch:this.memory.epoch()} : {}), ...(enabled ? { searchProvider: searchConfig(this.secrets).provider } : {}) };
     if (model.provider === 'openai' && !this.models.key(model.id) && !['127.0.0.1','localhost','[::1]'].includes(new URL(model.baseUrl).hostname)) throw new AppError(400, 'MODEL_CONFIG_REQUIRED', '请先配置此模型的 API Key');
     if (!model.supportsImages && messages.some(m => Array.isArray(m.content) && m.content.some(p => p.type === 'image_url'))) throw new AppError(400, 'IMAGES_UNSUPPORTED', '当前上下文包含图片，请选择支持图片输入的模型');
     const budget = modelBudget(model); if (estimateMessages(messages) + budget.output > budget.limit) throw new AppError(400, 'CONTEXT_TOO_LARGE', '上下文超过所选模型的预算，请减少附件或选择更大上下文的模型');

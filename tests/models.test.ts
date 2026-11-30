@@ -22,6 +22,7 @@ test('models discovery uses saved key; upstream receives enabled parameters and 
     res.write('data: {"choices":[{"delta":{"reasoning_content":"服务商提供的思考摘要"}}]}\n\n');
     res.write('data: {"choices":[{"delta":{"content":"**回答**完成。"}}]}\n\n');res.end('data: [DONE]\n\n');
   });
+  store.saveSettings({...store.settings(),memoryEnabled:false});
   const upstreamUrl=await listen(upstream), {app}=createApp(store), appServer=createServer(app), base=await listen(appServer);
   const send=async(path:string,method='GET',data?:unknown)=>fetch(base+path,{method,headers:{'Content-Type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)});
   try{

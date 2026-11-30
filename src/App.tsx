@@ -97,6 +97,22 @@ export function App() {
       setMapTarget({ streamId: message.streamId, messageId: message.id, token: request, hit, sources: path.map(branch => ({ streamId: branch.parentStreamId, messageId: branch.parentMessageId })) });
     } catch (error) { notify((error as Error).message); }
   };
+  useEffect(()=>{
+    const open=(event:Event)=>void (async()=>{
+      try{
+        const source=await api<{sessionId:string;map:ConversationMapData;message:MapMessage}>(`/memory/sources/${(event as CustomEvent<string>).detail}`);
+        const path=mapBranchPath(source.map,source.message.streamId);
+        await Promise.all([source.map.rootStreamId,...path.map(branch=>branch.anchor.stream_id)].map(loadStream));
+        chooseSession(source.sessionId);
+        // Session/page effects clear old navigation first, then restore this source.
+        requestAnimationFrame(()=>requestAnimationFrame(()=>{
+          setStack(path.map(branch=>({streamId:branch.anchor.stream_id,quote:branch.anchor.selected_text,branchId:branch.anchor.id})));
+          setMapTarget({streamId:source.message.streamId,messageId:source.message.id,token:++mapRequest.current,sources:path.map(branch=>({streamId:branch.parentStreamId,messageId:branch.parentMessageId}))});
+        }));
+      }catch(e){notify((e as Error).message);}
+    })();
+    window.addEventListener('zhizhi-memory-source',open);return()=>window.removeEventListener('zhizhi-memory-source',open);
+  },[page]);
   const closeTo = (requested: number) => {
     const length = Math.min(requested, closeTarget.current === null ? stack.length : Math.max(0, closeTarget.current - 1));
     const closing = stack[length];
@@ -309,7 +325,7 @@ function MessageView({ message, ...props }: ConversationProps & { message: Messa
     <div className={`message-avatar ${message.document_name ? 'document-avatar' : isNote ? 'note-avatar' : ''}`} title={message.document_name || undefined}>{message.document_name ? <FileText size={13} aria-label="文档" role="img"/> : isNote ? <StickyNote size={13} aria-label="笔记" role="img"/> : message.role === 'user' ? <span>{userInitial(state.settings?.nickname)}</span> : <img src={brandMark} width={13} height={13} alt="AI"/>}</div>
     <div className="message-main"><div className="message-role">{message.document_name || (message.role === 'user' ? (isNote ? '笔记' : state.settings?.nickname || '你') : '枝知')}{message.role === 'assistant' && <span>{message.model_label || ''}</span>}</div>
       <div className="message-document" ref={documentRef}>
-      <div className="message-content">{message.attachments && message.attachments.length > 0 && <div className="message-attachments">{message.attachments.map(a => <a key={a.id} href={`/api/attachments/${a.id}`} target="_blank" rel="noreferrer" title={a.name}>{a.kind === 'image' ? <img src={`/api/attachments/${a.id}`} alt={a.name}/> : <span>TXT</span>}<small>{a.name}</small></a>)}</div>}{job?.search && <SearchProgressPanel progress={job.search}/>} {(job?.reasoning || message.reasoning_text) && <ReasoningPanel text={job?.reasoning || message.reasoning_text || ''} simulated={message.model_label === '模拟模式'} startedAt={job?.reasoningStartedAt} endedAt={job?.reasoningEndedAt}/>}{message.slots.map(slot => <BlockView key={slot.id} messageId={message.id} slot={slot} role={message.role} toolsHost={toolsHost} {...props}/>)}
+      <div className="message-content">{message.attachments && message.attachments.length > 0 && <div className="message-attachments">{message.attachments.map(a => <a key={a.id} href={`/api/attachments/${a.id}`} target="_blank" rel="noreferrer" title={a.name}>{a.kind === 'image' ? <img src={`/api/attachments/${a.id}`} alt={a.name}/> : <span>TXT</span>}<small>{a.name}</small></a>)}</div>}{job?.memory && <div className="memory-progress" role="status">{job.memory.action==='read'?'已读取记忆':job.memory.action==='updated'?'已更新记忆':'已删除记忆'} · {job.memory.title}</div>}{job?.search && <SearchProgressPanel progress={job.search}/>} {(job?.reasoning || message.reasoning_text) && <ReasoningPanel text={job?.reasoning || message.reasoning_text || ''} simulated={message.model_label === '模拟模式'} startedAt={job?.reasoningStartedAt} endedAt={job?.reasoningEndedAt}/>}{message.slots.map(slot => <BlockView key={slot.id} messageId={message.id} slot={slot} role={message.role} toolsHost={toolsHost} {...props}/>)}
       {pending && <div className="streaming-container" aria-live="off">{job?.text || message.content_markdown ? <StreamingMarkdown source={job?.text || message.content_markdown}/> : <span className="thinking">正在整理思路<span>···</span></span>}</div>}
       {!pending && message.status !== 'complete' && <div className="failed-message">{message.status !== 'stopped' && !message.slots.length && message.content_markdown && <div className="stopped-draft markdown"><Markdown source={message.content_markdown}/></div>}<span>{message.status === 'stopped' ? '已停止生成' : '回答未完成'}</span></div>}
       </div><aside className="message-tools" aria-label="右侧功能区" ref={setToolsHost}></aside></div>

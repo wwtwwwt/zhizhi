@@ -1,6 +1,6 @@
 # 项目续接入口
 
-更新日期：2026-11-27（Asia/Shanghai）。目录：`/Users/wwtu/MyWorkspace/MyPro/20261030learnhelper`。
+更新日期：2026-11-30（Asia/Shanghai）。目录：`/Users/wwtu/MyWorkspace/MyPro/20261030learnhelper`。
 
 ## 当前任务状态
 
@@ -10,7 +10,7 @@ Electron桌面版及本地Web预览已实现，应用名枝知／zhizhi，macOS�
 
 ## 产品约束
 
-- 从提问或导入文本开始理解与探索，不做全套课程、强制测验或全局知识画像。
+- 从提问或导入文本开始理解与探索，不做全套课程或强制测验；已支持跨对话全局记忆，学习推测须附证据并可纠正。
 - 左侧会话管理，右侧文档式对话；主流与所有分支共用块、菜单、输入和导航能力，界面紧凑、白底，移除装饰文案。
 - 单块文字选区建立唯一分支；同节点选区不可重叠，相邻允许。高亮绑定具体版本，点击恢复；分支可递归。
 - 追问提交时保存问题并调用模型；笔记先在选区悬浮框编辑，保存时原子创建首条消息，不调用模型，之后可继续问AI。
@@ -41,7 +41,7 @@ Electron桌面版及本地Web预览已实现，应用名枝知／zhizhi，macOS�
 
 ## 当前实现
 
-React19／TypeScript／Vite、Express5、Node24内置SQLite；服务端与前端共用Markdown AST、选区位置规范及SSE解析。模型支持Chat Completions／Responses／Anthropic Messages，apiType及可选authType存现有模型JSON，未指定apiType时为chat；统一请求／事件转换在server/providers/protocol.ts，共用chat.ts流式生命周期。Responses每次发完整上下文、store=false，不依赖服务端会话；Messages独立system及图片source。默认固定模拟模型，无新表。联网自动模式使用AI SDK Core执行DeepSeek／Tavily／Exa MCP搜索读取循环，三种API均可用；工具协议、网页及执行记录仅本轮保留，不持久化，无新增表。关闭时沿用原单次请求。
+React19／TypeScript／Vite、Express5、Node24内置SQLite；服务端与前端共用Markdown AST、选区位置规范及SSE解析。模型支持Chat Completions／Responses／Anthropic Messages，apiType及可选authType存现有模型JSON，未指定apiType时为chat；统一请求／事件转换在server/providers/protocol.ts，共用chat.ts流式生命周期。Responses每次发完整上下文、store=false，不依赖服务端会话；Messages独立system及图片source。默认固定模拟模型，无新表。联网自动模式使用AI SDK Core执行DeepSeek／Tavily／Exa MCP搜索读取循环，三种API均可用；工具协议、网页及执行记录仅本轮保留，不持久化，无新增表。记忆默认开启，和联网独立组成同一工具循环；只有两者都关闭才走原单次请求。记忆使用memory/MEMORY.md生成索引及topics/主题文件，无新表，复用当前对话模型；fake不读写记忆。
 
 数据默认`.learnhelper/`，LEARNHELPER_DATA_DIR覆盖。server/schema.sql直接初始化，无旧开发库升级；当前结构正常重启保留数据，残留任务恢复interrupted。浏览器预览Key存secrets.json的modelKeys；桌面版通过注入SecretCodec使用safeStorage加密同文件，权限0600，不返回前端。开发与正式桌面数据分别存系统应用数据目录的zhizhi-development／zhizhi，不自动迁移预览数据。
 
@@ -49,7 +49,7 @@ React19／TypeScript／Vite、Express5、Node24内置SQLite；服务端与前端
 
 ## 文档导航
 
-[工程索引](docs/README.md)列出01–17全部模块。产品／交互看01–02，模块看03，存储看04，接口看05，上下文看06，测试看07，模型附件看08，导入看09，设置数据看10，提示词看11及根目录prompts/（JSON为模板唯一来源，server/prompts.ts拼装），Electron运行及打包看12，一致性复用建议看13（未确认项不实施），文件夹看14，地图看15，联网循环看16，用量统计看17。
+[工程索引](docs/README.md)列出01–18全部模块。产品／交互看01–02，模块看03，存储看04，接口看05，上下文看06，测试看07，模型附件看08，导入看09，设置数据看10，提示词看11及根目录prompts/（JSON为模板唯一来源，server/prompts.ts拼装），Electron运行及打包看12，一致性复用建议看13（未确认项不实施），文件夹看14，地图看15，联网循环看16，用量统计看17，全局记忆看18。
 
 源码入口：src/App.tsx、src/client.ts、server/app.ts、server/store.ts、server/schema.sql。启动与命令见[README](README.md)。
 
@@ -93,7 +93,7 @@ React19／TypeScript／Vite、Express5、Node24内置SQLite；服务端与前端
 - 论文导入仅支持官方HTML；无HTML提示转换为Markdown后手动导入，不调用第三方。图片保留远程地址，复杂公式布局及表格合并单元格不保证与原版完全一致。代理及导入细节见09。
 - 上下文JSON最多8MiB，另检查模型预算；重构无固定节点数上限，最终组装后检查模型上下文预算，保留关系异常校验。估算不是实际tokenizer。
 - 当前为Electron桌面应用，保留Web开发预览，不是纯静态／PWA。已配置跨平台打包，本轮验证macOS arm64；GitHub tag触发Actions和Releases发布已配置，矩阵为Windows x64／arm64和macOS arm64；使用GITHUB_TOKEN。签名／公证及自动安装更新后续再做；已支持GitHub Release更新检查与手动下载引导。
-- 无账号、同步、全局画像、代码语法着色、流式断点续传或消息重试。手动停止普通回复后已有正文切块，可编辑、追问并进入后续上下文，保留stopped状态；失败／意外中断也切块已有正文并进入上下文，无块消息移除，重构停止不生成候选。
+- 无账号、同步、独立测评画像、代码语法着色、流式断点续传或消息重试。手动停止普通回复后已有正文切块，可编辑、追问并进入后续上下文，保留stopped状态；失败／意外中断也切块已有正文并进入上下文，无块消息移除，重构停止不生成候选。
 
 ## 续接规则
 
@@ -200,3 +200,5 @@ Markdown硬换行仅渲染保留偏移的newline，取消与br重复导致的空
 2026-11-25：右侧分支摘要新增10px规模小字，消息总数含当前分支及可见递归后代，子分支数量不含自身、零时隐藏；仅沿非删除块的活动版本。服务端按会话递归聚合，通过anchor.size及branchSizes返回，同会话已加载祖先只更新变化项，无新表。31项Store检查、1项无截图分支规模浏览器检查、类型／生产构建通过，覆盖嵌套笔记／问答、旧版本排除及删除恢复。
 
 2026-11-27：代码块源码顶部padding恢复8px，语言／复制／预览工具栏仅横向预留避免额外空行；所有代码块添加复制全部代码（正文无围栏）。data-selection-ignore排除工具栏／图表操作／预览提示，不再污染canonicalOffset及选区复制／追问偏移。3项无截图代码块检查及类型／生产构建通过，覆盖截图getStatus选区浮窗与copy事件、另一处选区及全代码复制、顶部间距和已有预览。
+
+2026-11-30：用户完整确认并要求实现轻量全局记忆。MemoryRegistry维护主题Markdown、条目稳定ID／revision／来源／证据／推测类别，原子替换主题并生成MEMORY索引；运行时最多5000字符索引按问题相关性及更新排序，memory_search／read／update／delete复用AI SDK及共享12工具／8请求／3分钟上限，无后台整理／独立模型／向量／旧聊天回扫／能力兼容。总开关默认true，fake维持原模拟；重构只读。工具修改立即持久，关闭／清空轮换epoch阻止旧任务回填；删除最后条目删除主题、删除部分条目重建摘要防残留。设置记忆页自动保存、分类搜索、来源跳转、冲突保留草稿、删除及确认清空；文件纳入空间统计和全量清空。82项相关代码检查、8项无截图浏览器检查、类型／生产／Electron主进程构建及macOS临时数据桌面检查通过，含重启后主题保持；仅本机stub与合成资料，实际供应商及长期记忆质量待验收。

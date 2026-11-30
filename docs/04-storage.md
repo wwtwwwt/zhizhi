@@ -67,3 +67,5 @@ HTML 表格与行内标签通过共享安全 AST 渲染，保留原始源码位�
 编辑为空或删除最后一个可见块，以及生成终态无正文块时，消息标deleted并隐藏，沿用引用资源回收规则；有冻结引用时保留必需节点／附件。服务重启对残留中断消息恢复已落盘草稿的块，无正文则清理。不删除正在生成的占位消息。
 
 更新检查沿用settings表：preferences.updateNotifications控制提醒与启动自动检查，release-check保存尝试时间及已知Release缓存，无新增表；全量清空同时删除。详见10。
+
+全局记忆使用数据目录下memory/MEMORY.md及topics/主题Markdown文件，不新增表。preferences.memoryEnabled默认true，settings.memory-epoch撤销旧任务访问。文件纳入storageInfo及全量清空，删除聊天独立于记忆，详见[18](18-memory.md)。

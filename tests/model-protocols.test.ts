@@ -61,7 +61,7 @@ test.each(['chat','responses','messages'] as ApiType[])('%s streams text/reasoni
 });
 
 test.each(['responses','messages'] as ApiType[])('%s persists streaming replies, attachments, branch replies and rewrite proposals',async api=>{
-  const dir=mkdtempSync(join(tmpdir(),'zhizhi-protocol-')),store=new Store(dir);
+  const dir=mkdtempSync(join(tmpdir(),'zhizhi-protocol-')),store=new Store(dir);store.saveSettings({...store.settings(),memoryEnabled:false});
   const upstream=createServer(async(req,res)=>{for await(const _ of req){}res.writeHead(200,{'Content-Type':'text/event-stream'});res.end(wire(api));});
   const base=await listen(upstream),appServer=createServer(createApp(store).app),appUrl=await listen(appServer);
   const send=async(path:string,method='GET',data?:unknown)=>fetch(appUrl+path,{method,headers:{'Content-Type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)});
@@ -80,7 +80,7 @@ test.each(['responses','messages'] as ApiType[])('%s persists streaming replies,
 });
 
 test('import/discovery/check routes keep imported keys private and unsaved until confirmed; chat probes adapt output parameter',async()=>{
-  const dir=mkdtempSync(join(tmpdir(),'zhizhi-setup-api-')),store=new Store(dir);
+  const dir=mkdtempSync(join(tmpdir(),'zhizhi-setup-api-')),store=new Store(dir);store.saveSettings({...store.settings(),memoryEnabled:false});
   let received:any,header='';
   const upstream=createServer(async(req,res)=>{
     header=req.headers.authorization || '';

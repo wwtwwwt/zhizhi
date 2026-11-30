@@ -16,7 +16,7 @@ export function publicWebUrl(value: string) {
   url.hash = ''; return url.href;
 }
 
-export function createSearchTools(options: { provider?: SearchProvider; key: string; signal: AbortSignal; onProgress: (value: SearchProgress) => void; endpoint?: string; fetch?: typeof fetch }) {
+export function createSearchTools(options: { provider?: SearchProvider; key: string; signal: AbortSignal; onProgress: (value: SearchProgress) => void; endpoint?: string; fetch?: typeof fetch; beforeTool?:()=>void }) {
   const progress: SearchProgress = { activities: [], sources: [] };
   const pages = new Map<string, { title: string; content: string }>();
   let calls = 0;
@@ -30,6 +30,7 @@ export function createSearchTools(options: { provider?: SearchProvider; key: str
   const service = searchService(options);
   const execute = async (name: string, input: string, fn: () => Promise<unknown>) => {
     options.signal.throwIfAborted();
+    options.beforeTool?.();
     if (++calls > 12) throw new Error('本轮已达到12次工具调用上限');
     const activity = { id: calls, tool: name, input, status: 'running' as 'running' | 'complete' | 'error' };
     progress.activities.push(activity); publish();

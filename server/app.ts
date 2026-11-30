@@ -1,3 +1,4 @@
+import { memoryUpdateSchema } from './memory-schema';
 import { validateParameters } from '../shared/models';
 import { withNetwork, nodeNetwork, type ProxyMode } from './network';
 import { publicSearchConfig, saveSearchConfig } from './search-config';
@@ -174,6 +175,13 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
   app.get('/api/updates', (_req,res) => res.json(updates.status()));
   app.post('/api/updates/check', async (req,res) => { const data=z.object({manual:z.boolean().default(false)}).parse(req.body); res.json(await updates.check(data.manual)); });
   app.get('/api/settings/reply-system', (_req, res) => res.json({ defaultPrompt: renderPrompt('replySystem') }));
+  app.get('/api/memory', (req,res)=>{res.set('Cache-Control','no-store').json({enabled:store.settings().memoryEnabled,index:store.memory.index(),topics:store.memory.list(String(req.query.q||''))});});
+  app.get('/api/memory/sources/:id', (req,res)=>{const source=store.one('SELECT m.id,s.session_id FROM messages m JOIN streams s ON s.id=m.stream_id WHERE m.id=?',idParam(req));if(!source)throw new AppError(404,'MEMORY_SOURCE','来源对话已不存在');const map=store.conversationMap(source.session_id),message=map.messages.find(message=>message.id===source.id);if(!message)throw new AppError(404,'MEMORY_SOURCE','来源处于隐藏版本或已删除');res.set('Cache-Control','no-store').json({sessionId:source.session_id,map,message});});
+  app.post('/api/memory/topics', (req,res)=>res.json(store.memory.update(memoryUpdateSchema.parse(req.body))));
+  app.get('/api/memory/topics/:id', (req,res)=>res.set('Cache-Control','no-store').json(store.memory.sourceAvailability(store.memory.read(idParam(req)))));
+  app.put('/api/memory/topics/:id', (req,res)=>{const input=memoryUpdateSchema.parse({...req.body,topicId:idParam(req)});res.json(store.memory.sourceAvailability(store.memory.update(input)));});
+  app.delete('/api/memory/topics/:id', (req,res)=>{const input=z.object({expectedRevision:z.string().uuid(),entryIds:z.array(z.string().uuid()).optional()}).parse(req.body);res.json(store.memory.delete(idParam(req),input.expectedRevision,input.entryIds));});
+  app.delete('/api/memory', (req,res)=>{z.object({confirm:z.literal('CLEAR_MEMORY')}).parse(req.body);store.memory.clear();res.json({ok:true});});
   app.get('/api/usage', (req,res)=>{
     const days=z.coerce.number().refine(value=>[30,90,365].includes(value)).parse(req.query.days || 30);
     res.set('Cache-Control','no-store').json(store.usage.summary(days));
@@ -185,7 +193,7 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
   });
   app.get('/api/settings', (_req, res) => res.json(store.settings()));
   app.put('/api/settings', async (req, res) => {
-    const data = z.object({ htmlPreview:z.boolean().optional(), readingNavigation:z.enum(['auto','always']).optional(), proxyMode:z.enum(['system','direct']).optional(), externalLinks:z.boolean().optional(), theme: z.enum(['light','dark','system']).optional(), stackDirection: z.enum(['up','left']).optional(), nickname:z.string().trim().min(1).max(40).optional(), fontSize:z.number().int().min(12).max(22).optional(), sendShortcut:z.enum(['enter','mod-enter']).optional(), confirmDeletion:z.boolean().optional(), autoScroll:z.boolean().optional(), showOutline:z.boolean().optional(), blurBackdrop:z.boolean().optional(), sidebarBlur:z.boolean().optional(), replySystem:z.string().max(32000).nullable().optional(), updateNotifications:z.boolean().optional(), fakeDelay: z.number().int().min(0).max(250).optional() }).parse(req.body); if (data.proxyMode) await options.onProxyChange?.(data.proxyMode); res.json(store.saveSettings({ ...store.settings(), ...data }));
+    const data = z.object({ memoryEnabled:z.boolean().optional(), htmlPreview:z.boolean().optional(), readingNavigation:z.enum(['auto','always']).optional(), proxyMode:z.enum(['system','direct']).optional(), externalLinks:z.boolean().optional(), theme: z.enum(['light','dark','system']).optional(), stackDirection: z.enum(['up','left']).optional(), nickname:z.string().trim().min(1).max(40).optional(), fontSize:z.number().int().min(12).max(22).optional(), sendShortcut:z.enum(['enter','mod-enter']).optional(), confirmDeletion:z.boolean().optional(), autoScroll:z.boolean().optional(), showOutline:z.boolean().optional(), blurBackdrop:z.boolean().optional(), sidebarBlur:z.boolean().optional(), replySystem:z.string().max(32000).nullable().optional(), updateNotifications:z.boolean().optional(), fakeDelay: z.number().int().min(0).max(250).optional() }).parse(req.body); if (data.proxyMode) await options.onProxyChange?.(data.proxyMode); res.json(store.saveSettings({ ...store.settings(), ...data }));
   });
   app.post('/api/fake/v1/chat/completions', async (req, res) => {
     const d = z.object({ messages: z.array(z.object({ role: z.string(), content: z.union([z.string(), z.array(z.unknown())]) })), stream: z.literal(true), __fake: z.object({ kind: z.enum(['reply','branch','rewrite']), depth: z.number().int().min(0).max(500), delay: z.number().min(0).max(250), failure: z.enum(['error','disconnect']).optional() }) }).parse(req.body);
@@ -221,8 +229,12 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
       const messages = JSON.parse(g.context_json);
       const onReasoning = (text: string) => { reasoning += text; store.run('UPDATE generations SET reasoning_text=? WHERE id=?', reasoning, gid); if (g.target_message_id) store.run('UPDATE messages SET reasoning_text=? WHERE id=?', reasoning, g.target_message_id); send('reasoning', { text }); };
       const onUsageStart = () => store.usage.start(settings.modelConfig);
-      const output = settings.webSearch === 'auto'
-        ? streamAgent({ onUsageStart, model: settings.modelConfig, apiKey: store.models.key(settings.modelConfig.id), searchKey: searchConfigForGeneration(settings.searchProvider).key, searchProvider: settings.searchProvider || 'deepseek', messages: store.hydrate(messages), signal: controller.signal, onReasoning, onProgress: progress => send('search-progress', progress), searchEndpoint: options.searchEndpoint })
+      const memory = settings.memoryEnabled ? {registry:store.memory,epoch:settings.memoryEpoch,readonly:g.kind==='rewrite',sources:store.refs(g.stream_id).filter(ref=>ref.role==='user').flatMap<import('../shared/memory').MemorySource>(ref=>(ref.nodeIds||[]).map(nodeId=>{
+        const node=store.need('content_nodes',nodeId),slot=store.need('block_slots',node.slot_id),message=store.need('messages',slot.message_id);
+        return {nodeId,messageId:slot.message_id as string,excerpt:String(node.selection_text).slice(0,1200),label:String(message.document_name||'用户对话').slice(0,160),...(/^https?:\/\//.test(message.document_source||'')?{url:message.document_source as string}:{})};
+      })).concat(store.refs(g.stream_id).filter(ref=>ref.role==='user' && ref.attachmentMessageId).map(ref=>({messageId:ref.attachmentMessageId!,excerpt:'本轮上下文中的用户附件',label:'用户附件'}))).slice(-12)} : undefined;
+      const output = settings.webSearch === 'auto' || settings.memoryEnabled
+        ? streamAgent({ onUsageStart, model: settings.modelConfig, apiKey: store.models.key(settings.modelConfig.id), webSearch:settings.webSearch==='auto', memory, onMemoryProgress:progress=>send('memory-progress',progress), searchKey: settings.webSearch==='auto'?searchConfigForGeneration(settings.searchProvider).key:undefined, searchProvider: settings.searchProvider || 'deepseek', messages: store.hydrate(messages), signal: controller.signal, onReasoning, onProgress: progress => send('search-progress', progress), searchEndpoint: options.searchEndpoint })
         : streamChat({ onUsageStart, messages: store.hydrate(messages), settings, apiKey: store.models.key(settings.modelConfig.id), internalToken: options.apiToken, onReasoning, fakeUrl: `http://${address}:${req.socket.localPort}/api/fake/v1/chat/completions`, kind: g.kind, depth, signal: controller.signal });
       for await (const text of output) {
         if (controller.signal.aborted) break;

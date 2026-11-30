@@ -14,7 +14,7 @@
 | 本机服务 | Node.js 24、Express 5、Zod 输入校验 |
 | 数据 | Node 内置 node:sqlite，server/schema.sql 初始化 |
 | Markdown | unified、remark-parse／gfm／math／stringify，htmlparser2，KaTeX 公式 |
-| 网络 | 原生 fetch 处理普通模型流；AI SDK Core及接口适配器处理联网工具循环；统一networkFetch处理模型、搜索、论文及更新请求；arxiv.ts解析官方HTML，documents.ts识别arXiv编号／DOI／链接并调用官方HTML解析 |
+| 网络 | 原生 fetch 处理普通模型流；AI SDK Core及接口适配器处理联网与记忆工具循环；统一networkFetch处理模型、搜索、论文及更新请求；arxiv.ts解析官方HTML，documents.ts识别arXiv编号／DOI／链接并调用官方HTML解析 |
 | 测试 | Vitest、临时 SQLite、本机 HTTP stub、Playwright |
 
 ## 模块与职责
@@ -28,6 +28,8 @@
 | src/Markdown.tsx、selection.ts、StreamingMarkdown.tsx | 渲染、DOM选区桥接、Markdown复制和流式更新 |
 | src/LinkViewer.tsx、shared/links.ts、electron/link-view.ts | 独立网页窗口、公开URL检查及隔离原生网页视图；不创建分支 |
 | src/ReasoningPanel.tsx | 折叠思考摘要及临时计时 |
+| server/memory.ts、memory-tools.ts | 全局主题文件、自动索引、版本／访问周期与四个循环工具 |
+| src/MemorySettings.tsx | 主题自动保存编辑、删除、清空及来源管理 |
 | src/SettingsPage.tsx、ModelManager.tsx | 设置分类、数据页和模型编辑 |
 | src/WindowPanel.tsx、useCenteredResize.ts | 共用管理弹窗、窗口尺寸同步与记忆 |
 | src/DocumentImport.tsx | 文件／论文导入入口 |

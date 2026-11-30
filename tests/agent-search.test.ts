@@ -74,6 +74,7 @@ test('search tools paginate long pages, cache reads, expose failures, deduplicat
 test('configuration remains private, off mode uses one original request and auto requires configuration',async()=>{
   const dir=mkdtempSync(join(tmpdir(),'zhizhi-agent-')),store=new Store(dir);let requests=0;
   const upstream=createServer(async(req,res)=>{requests++;let data='';for await(const part of req)data+=part;expect(JSON.parse(data).tools).toBeUndefined();res.writeHead(200,{'Content-Type':'text/event-stream'});chat(res,{content:'普通回答'});res.end('data: [DONE]\n\n');});
+  store.saveSettings({...store.settings(),memoryEnabled:false});
   const base=await listen(upstream),server=createServer(createApp(store).app),url=await listen(server);
   const send=async(path:string,method='GET',body?:unknown)=>fetch(url+'/api'+path,{method,headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
   try{

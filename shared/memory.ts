@@ -1,0 +1,10 @@
+export const memoryCategories = ['profile','preferences','tasks','learning','knowledge'] as const;
+export const memorySections = ['background','confirmed','learning','knowledge','pending'] as const;
+export const memoryCategoryNames: Record<typeof memoryCategories[number],string> = {profile:'用户背景',preferences:'表达偏好',tasks:'持续任务',learning:'学习记录',knowledge:'资料知识'};
+export const memorySectionNames: Record<typeof memorySections[number],string> = {background:'背景与目标',confirmed:'已确认信息',learning:'学习进展与判断',knowledge:'可复用知识',pending:'待解决与修正'};
+export type MemorySource = {messageId?:string;nodeId?:string;url?:string;excerpt:string;label?:string;available?:boolean};
+export type MemoryEntry = {id:string;section:typeof memorySections[number];kind:'user'|'observation'|'inference'|'reference';text:string;evidence:string;sources:MemorySource[];updatedAt:string};
+export type MemoryUpdate = {topicId?:string;expectedRevision?:string;title?:string;category?:typeof memoryCategories[number];keywords?:string[];summary?:string;entries:(Omit<MemoryEntry,'id'|'updatedAt'>&{id?:string})[];removeEntryIds:string[]};
+export type MemoryTopic = {id:string;revision:string;title:string;category:typeof memoryCategories[number];keywords:string[];summary:string;updatedAt:string;entries:MemoryEntry[]};
+export type MemorySummary = Omit<MemoryTopic,'entries'> & {entryCount:number};
+export type MemoryProgress = {action:'read'|'updated'|'deleted';title:string};

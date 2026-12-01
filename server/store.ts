@@ -21,7 +21,7 @@ export type Row = Record<string, any>;
 export class AppError extends Error { constructor(public status: number, public code: string, message: string) { super(message); } }
 const id = () => randomUUID();
 const now = () => new Date().toISOString();
-export const defaults: Settings = { memoryEnabled:true, htmlPreview:true, readingNavigation: 'auto', proxyMode: 'system', externalLinks:false, updateNotifications:true, sidebarBlur:false, replySystem:null, blurBackdrop:false, autoScroll:true, showOutline:true, theme: 'system', fakeDelay: 30, nickname: '你', fontSize:15, sendShortcut:'enter', confirmDeletion:true, stackDirection: 'up' };
+export const defaults: Settings = { showMessageTokens:false, memoryEnabled:true, htmlPreview:true, readingNavigation: 'auto', proxyMode: 'system', externalLinks:false, updateNotifications:true, sidebarBlur:false, replySystem:null, blurBackdrop:false, autoScroll:true, showOutline:true, theme: 'system', fakeDelay: 30, nickname: '你', fontSize:15, sendShortcut:'enter', confirmDeletion:true, stackDirection: 'up' };
 export class Store {
   db: DatabaseSync;
   models: ModelRegistry;
@@ -214,7 +214,7 @@ export class Store {
   stream(streamId: string): Stream {
     const stream = this.need('streams', streamId);
     const branchSizes = this.branchSizes(stream.session_id);
-    const messages = this.all("SELECT * FROM messages WHERE stream_id=? AND status!='deleted' ORDER BY ordinal", streamId).map(m => ({ ...m, attachments: attachmentInfo(this, m.id),
+    const messages = this.all("SELECT m.*,json_extract(g.settings_json,'$.usage') AS usage_json FROM messages m LEFT JOIN generations g ON g.id=m.generation_id WHERE m.stream_id=? AND m.status!='deleted' ORDER BY m.ordinal", streamId).map(({usage_json,...m}) => ({ ...m, usage:usage_json?JSON.parse(usage_json):null, attachments: attachmentInfo(this, m.id),
       slots: this.visibleSlots(m.id).map(s => {
         const node = this.need('content_nodes', s.active_node_id) as ContentNode;
         return { ...s, meta: JSON.parse(this.one('SELECT meta_json FROM node_layout WHERE node_id=?', node.id)?.meta_json || s.render_meta_json), node,

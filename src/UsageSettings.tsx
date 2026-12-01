@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, notify } from './client';
+import { api, notify, clearMessageUsage } from './client';
 import { WindowPanel } from './WindowPanel';
 import { formatTokens, type UsageSummary, type UsageDay } from '../shared/usage';
 
@@ -19,7 +19,7 @@ export function UsageSettings() {
     return()=>{active=false;controller?.abort();clearInterval(timer);window.removeEventListener('focus',load);};
   },[days,revision]);
   const change=async(enabled:boolean)=>{
-    setBusy(true);try{await api('/usage','PUT',{enabled,confirmClear:!enabled});setConfirming(false);setData(null);setRevision(value=>value+1);}
+    setBusy(true);try{await api('/usage','PUT',{enabled,confirmClear:!enabled});if(!enabled)clearMessageUsage();setConfirming(false);setData(null);setRevision(value=>value+1);}
     catch(e){notify((e as Error).message);}finally{setBusy(false);}
   };
   return <div className="usage-settings">

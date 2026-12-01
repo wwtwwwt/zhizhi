@@ -39,14 +39,16 @@ for(const api of ['chat','responses','messages'] as ApiType[])for(const webSearc
   response(res,api,step,call);
  });
  const base=await listen(server),model:ModelConfig={id:'memory',provider:'openai',model:'stub',name:'stub',baseUrl:base+'/v1',apiType:api,supportsImages:false,parameters:[{key:'context_length',value:128000,enabled:true},{key:'max_tokens',value:1000,enabled:true}]};
+ const configured=store.models.save({...model,id:undefined,apiKey:'synthetic-key'}),session=store.createSession(),generation=store.appendQuestion(session.root_stream_id,'合成问题',randomUUID(),{modelId:configured.id});
  try{
-  let answer='';for await(const text of streamAgent({model,webSearch,apiKey:'synthetic-key',searchKey:'search-key',messages:[{role:'system',content:'自定义系统提示词'},{role:'user',content:'先举例，再结合代码解释 SCIP；查一份资料'}],signal:new AbortController().signal,onReasoning:()=>{},onProgress:()=>{},onMemoryProgress:value=>progress.push(value),memory:{registry:store.memory,epoch:store.memory.epoch(),readonly:false,sources:[{messageId:randomUUID(),excerpt:'再结合代码解释 SCIP'}]},searchEndpoint:base+'/tools'}))answer+=text;
+  let answer='';for await(const text of streamAgent({onUsageStart:()=>store.usage.start(configured,generation.generationId),model:configured,webSearch,apiKey:'synthetic-key',searchKey:'search-key',messages:[{role:'system',content:'自定义系统提示词'},{role:'user',content:'先举例，再结合代码解释 SCIP；查一份资料'}],signal:new AbortController().signal,onReasoning:()=>{},onProgress:()=>{},onMemoryProgress:value=>progress.push(value),memory:{registry:store.memory,epoch:store.memory.epoch(),readonly:false,sources:[{messageId:randomUUID(),excerpt:'再结合代码解释 SCIP'}]},searchEndpoint:base+'/tools'}))answer+=text;
   expect(answer).toContain('结合记忆回答');if(webSearch)expect(answer).toContain('https://example.com/fact');else expect(answer).not.toContain('参考来源');expect(bodies).toHaveLength(webSearch?6:5);
   expect(JSON.stringify(bodies[0])).toContain('自定义系统提示词');expect(JSON.stringify(bodies[0])).toContain('memory_search');expect(JSON.stringify(bodies[0])).toContain(saved.summary);
   for(const body of bodies){expect(JSON.stringify(body)).toContain('每轮先举例再解释。');expect(JSON.stringify(body)).toContain(main.revision);}
   expect(JSON.stringify(bodies[2])).toContain('正在比较变量状态与 LP 列的关系');expect(progress.map(item=>item.action)).toEqual(['read','updated','updated']);
   expect(store.memory.read(saved.id).category).toBe('求解器原理');expect(store.memory.read(saved.id).entries[0].text).toBe('用 SCIP 代码核对变量状态和 LP 列的关系');
   expect(store.memory.readMain().content).toBe('## 表达偏好\n每轮先举例，再结合代码解释。');expect(JSON.stringify(bodies.at(-1))).toContain('每轮先举例，再结合代码解释。');
+  expect(store.stream(session.root_stream_id).messages[1].usage).toEqual({requests:bodies.length,reportedRequests:bodies.length,input:10*bodies.length,output:5*bodies.length,total:15*bodies.length,inputReportedRequests:bodies.length,outputReportedRequests:bodies.length});
  }finally{await close(server);store.db.close();rmSync(dir,{recursive:true,force:true});}
 });
 test('memory-only app dispatch persists writes before provider failure, no tools in original off path, no historical raw snapshots',async()=>{

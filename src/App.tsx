@@ -16,6 +16,7 @@ import { SessionList } from './SessionList';
 import { ReeditQuestion } from './ReeditQuestion';
 import { SearchProgressPanel } from './SearchProgressPanel';
 import { ReasoningPanel } from './ReasoningPanel';
+import { MessageTokenUsage } from './MessageTokenUsage';
 import { SendComposer, composerModelId, composerSearchMode } from './SendComposer';
 import { ImportActions } from './DocumentImport';
 import { useSidebarMaterial } from './desktop';
@@ -328,6 +329,7 @@ function MessageView({ message, ...props }: ConversationProps & { message: Messa
       <div className="message-content">{message.attachments && message.attachments.length > 0 && <div className="message-attachments">{message.attachments.map(a => <a key={a.id} href={`/api/attachments/${a.id}`} target="_blank" rel="noreferrer" title={a.name}>{a.kind === 'image' ? <img src={`/api/attachments/${a.id}`} alt={a.name}/> : <span>TXT</span>}<small>{a.name}</small></a>)}</div>}{job?.memory && <div className="memory-progress" role="status">{job.memory.action==='read'?'已读取记忆':job.memory.action==='updated'?'已更新记忆':'已删除记忆'} · {job.memory.title}</div>}{job?.search && <SearchProgressPanel progress={job.search}/>} {(job?.reasoning || message.reasoning_text) && <ReasoningPanel text={job?.reasoning || message.reasoning_text || ''} simulated={message.model_label === '模拟模式'} startedAt={job?.reasoningStartedAt} endedAt={job?.reasoningEndedAt}/>}{message.slots.map(slot => <BlockView key={slot.id} messageId={message.id} slot={slot} role={message.role} toolsHost={toolsHost} {...props}/>)}
       {pending && <div className="streaming-container" aria-live="off">{job?.text || message.content_markdown ? <StreamingMarkdown source={job?.text || message.content_markdown}/> : <span className="thinking">正在整理思路<span>···</span></span>}</div>}
       {!pending && message.status !== 'complete' && <div className="failed-message">{message.status !== 'stopped' && !message.slots.length && message.content_markdown && <div className="stopped-draft markdown"><Markdown source={message.content_markdown}/></div>}<span>{message.status === 'stopped' ? '已停止生成' : '回答未完成'}</span></div>}
+      {message.role==='assistant'&&!pending&&state.settings?.showMessageTokens&&<MessageTokenUsage usage={message.usage}/>}
       </div><aside className="message-tools" aria-label="右侧功能区" ref={setToolsHost}></aside></div>
     </div>
   </article>;

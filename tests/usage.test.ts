@@ -42,8 +42,34 @@ test('stream observation preserves original chunks and handles fragmented metada
  const response=await trackedRequest('chat',()=>{starts++;return usage=>reports.push(usage);},async()=>new Response(new ReadableStream({start(controller){for(let i=0;i<bytes.length;i+=3)controller.enqueue(bytes.slice(i,i+3));controller.close();}}),{headers:{'content-type':'text/event-stream'}}));
  expect(await response.text()).toBe(events);expect(starts).toBe(1);expect(reports).toEqual([{input:321,output:15}]);
 });
-test('real generation requests count usage, failed HTTP counts requests, checks are excluded and disabling requires confirmation',async()=>{
+test('message totals survive restart, isolate branches and partial reports, and clear with the statistics epoch',()=>{
+ const env=setup();let store=env.store;
+ try{
+  expect(store.settings().showMessageTokens).toBe(false);
+  const session=store.createSession(),task=store.appendQuestion(session.root_stream_id,'问题',randomUUID());
+  const first=store.usage.start(model,task.generationId)!,second=store.usage.start(model,task.generationId)!;
+  first({input:100,output:0});second({input:null,output:20});first({input:null,output:10});first({input:100,output:10});
+  store.run("UPDATE generations SET status='streaming' WHERE id=?",task.generationId);store.end(task.generationId,'stopped','STOPPED','已经生成的内容');
+  const expected={requests:2,reportedRequests:2,input:100,output:30,total:130,inputReportedRequests:1,outputReportedRequests:2};
+  expect(store.stream(session.root_stream_id).messages[1].usage).toEqual(expected);
+  const node=store.stream(session.root_stream_id).messages[1].slots[0].node;
+  const branch=store.createBranch(node.id,0,2,'已经','分支问题',randomUUID());
+  store.usage.start(model,branch.generationId)!({input:500,output:50});
+  store.run("UPDATE generations SET status='streaming' WHERE id=?",branch.generationId);store.end(branch.generationId,'error','UPSTREAM_ERROR','分支的部分内容');
+  expect(store.stream(branch.streamId).messages[1].usage?.total).toBe(550);
+  expect(store.stream(session.root_stream_id).messages[1].usage).toEqual(expected);
+  store.saveSettings({...store.settings(),showMessageTokens:true});
+  store.db.close();store=new Store(env.store.dir);
+  expect(store.settings().showMessageTokens).toBe(true);expect(store.stream(session.root_stream_id).messages[1].usage).toEqual(expected);
+  const inFlight=store.usage.start(model,task.generationId)!;
+  store.usage.setEnabled(false);store.usage.setEnabled(true);inFlight({input:1000,output:1000});
+  expect(store.stream(session.root_stream_id).messages[1].usage).toBeNull();expect(store.stream(branch.streamId).messages[1].usage).toBeNull();
+  expect(store.usage.summary(30).totals.total).toBe(0);
+ }finally{store.db.close();rmSync(env.store.dir,{recursive:true,force:true});}
+});
+for(const memoryEnabled of [false,true])test(`real generation requests count usage with memory=${memoryEnabled}, checks are excluded and disabling requires confirmation`,async()=>{
  const {store,close}=setup();let calls=0,fail=false;
+ store.saveSettings({...store.settings(),memoryEnabled});
  const server=createServer(createApp(store,{networkRequest:async(_input,init)=>{
   calls++;const body=JSON.parse(String(init?.body));
   if(fail)return new Response('',{status:503});
@@ -56,8 +82,10 @@ test('real generation requests count usage, failed HTTP counts requests, checks 
   const m=await(await send('/models','POST',{...model,id:undefined,apiKey:'synthetic-key'})).json();
   expect(m.id,JSON.stringify(m)).toBeTruthy();
   const session=await(await send('/sessions','POST',{})).json();
-  const run=async()=>{const generation=await(await send(`/streams/${session.root_stream_id}/messages`,'POST',{text:'问题',modelId:m.id,requestId:randomUUID()})).json();expect(generation.generationId,JSON.stringify(generation)).toBeTruthy();const response=await send(`/generations/${generation.generationId}/events`);for await(const _ of readSSE(response.body!)){};};
-  await run();expect(store.usage.summary(30).totals).toMatchObject({requests:1,input:100,output:20,reportedRequests:1});
+  const run=async()=>{const generation=await(await send(`/streams/${session.root_stream_id}/messages`,'POST',{text:'问题',modelId:m.id,requestId:randomUUID()})).json();expect(generation.generationId,JSON.stringify(generation)).toBeTruthy();const response=await send(`/generations/${generation.generationId}/events`);for await(const _ of readSSE(response.body!)){};return generation;};
+  const generation=await run();expect(store.usage.summary(30).totals).toMatchObject({requests:1,input:100,output:20,reportedRequests:1});
+  const stream=await(await send(`/streams/${session.root_stream_id}`)).json();
+  expect(stream.messages.find((message:any)=>message.id===generation.messageId).usage).toEqual({requests:1,input:100,output:20,total:120,reportedRequests:1,inputReportedRequests:1,outputReportedRequests:1});
   fail=true;await run();expect(store.usage.summary(30).totals.requests).toBe(2);expect(calls).toBe(2);
   fail=false;expect((await send('/models/check','POST',{baseUrl:model.baseUrl,apiType:'chat',apiKey:'synthetic-key',model:model.model})).status).toBe(200);expect(store.usage.summary(30).totals.requests).toBe(2);
   await send(`/sessions/${session.id}`,'DELETE');await send(`/models/${m.id}`,'DELETE');expect(store.usage.summary(30).totals.total).toBe(120);

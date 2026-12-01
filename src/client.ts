@@ -14,6 +14,9 @@ const deletedStreams = new Set<string>();
 const listeners = new Set<() => void>();
 export function patch(update: Partial<State>) { state = { ...state, ...update }; listeners.forEach(fn => fn()); }
 export function useAppState() { return useSyncExternalStore(cb => { listeners.add(cb); return () => listeners.delete(cb); }, () => state, () => state); }
+export function clearMessageUsage() {
+  patch({streams:Object.fromEntries(Object.entries(state.streams).map(([id,stream])=>[id,{...stream,messages:stream.messages.map(message=>message.usage?{...message,usage:null}:message)}]))});
+}
 let toastTimer: ReturnType<typeof setTimeout>;
 export function notify(message: string, toastAction?: State['toastAction']) { patch({ toast: message, toastAction }); clearTimeout(toastTimer); toastTimer = setTimeout(() => patch({ toast: '', toastAction: undefined }), toastAction ? 15000 : 4500); }
 export async function reeditQuestion(messageId: string, streamId: string) {

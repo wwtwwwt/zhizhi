@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Store } from './store';
 import type { ModelConfig } from '../shared/models';
-import { localDay, type TokenUsage, type UsageDay, type UsageModel, type UsageSummary, type UsageTotals } from '../shared/usage';
+import { localDay, type MessageUsage, type TokenUsage, type UsageDay, type UsageModel, type UsageSummary, type UsageTotals } from '../shared/usage';
 
 export const usageSchema = `CREATE TABLE IF NOT EXISTS usage_daily(
   day TEXT NOT NULL, model_id TEXT NOT NULL, name TEXT NOT NULL, model TEXT NOT NULL,
@@ -21,25 +21,36 @@ export class UsageRegistry {
   setEnabled(enabled:boolean) {
     return this.store.tx(()=>{
       const state=this.state();
-      if(!enabled){this.store.run('DELETE FROM usage_daily');this.save({enabled:false,epoch:randomUUID()});}
+      if(!enabled){this.store.run('DELETE FROM usage_daily');this.store.run("UPDATE generations SET settings_json=json_remove(settings_json,'$.usage') WHERE json_type(settings_json,'$.usage') IS NOT NULL");this.save({enabled:false,epoch:randomUUID()});}
       else if(!state.enabled)this.save({enabled:true,epoch:randomUUID()});
       return {enabled};
     });
   }
-  start(model:ModelConfig):((usage:TokenUsage)=>void)|undefined {
+  private addMessageUsage(generationId:string|undefined,delta:Partial<MessageUsage>) {
+    if(!generationId)return;
+    const row=this.store.one("SELECT json_extract(settings_json,'$.usage') AS usage_json FROM generations WHERE id=?",generationId);
+    if(!row)return;
+    const next:MessageUsage={...empty(),inputReportedRequests:0,outputReportedRequests:0,...JSON.parse(row.usage_json||'{}')};
+    for(const key of Object.keys(delta) as (keyof MessageUsage)[])next[key]+=delta[key]!;
+    this.store.run("UPDATE generations SET settings_json=json_set(settings_json,'$.usage',json(?)) WHERE id=?",JSON.stringify(next),generationId);
+  }
+  start(model:ModelConfig,generationId?:string):((usage:TokenUsage)=>void)|undefined {
     if(model.provider==='fake')return;
     const state=this.state();if(!state.enabled)return;
     const day=localDay();
     this.store.run(`INSERT INTO usage_daily(day,model_id,name,model,requests) VALUES(?,?,?,?,1)
       ON CONFLICT(day,model_id) DO UPDATE SET requests=requests+1,name=excluded.name,model=excluded.model`,day,model.id,model.name,model.model);
-    let input=0,output=0,reported=false;
+    this.addMessageUsage(generationId,{requests:1});
+    let input=0,output=0,reported=false,inputReported=false,outputReported=false;
     return usage=>{
       const current=this.state();if(!current.enabled || current.epoch!==state.epoch)return;
       const nextInput=Math.max(input,usage.input ?? 0),nextOutput=Math.max(output,usage.output ?? 0);
       const hasReport=usage.input!==null || usage.output!==null;
-      if(nextInput===input && nextOutput===output && (reported || !hasReport))return;
+      const inputReport=!inputReported&&usage.input!==null,outputReport=!outputReported&&usage.output!==null;
+      if(nextInput===input && nextOutput===output && !inputReport && !outputReport)return;
       this.store.run('UPDATE usage_daily SET input=input+?,output=output+?,reported=reported+? WHERE day=? AND model_id=?',nextInput-input,nextOutput-output,!reported&&hasReport?1:0,day,model.id);
-      input=nextInput;output=nextOutput;reported ||= hasReport;
+      this.addMessageUsage(generationId,{input:nextInput-input,output:nextOutput-output,total:nextInput-input+nextOutput-output,reportedRequests:!reported&&hasReport?1:0,inputReportedRequests:inputReport?1:0,outputReportedRequests:outputReport?1:0});
+      input=nextInput;output=nextOutput;reported ||= hasReport;inputReported ||= usage.input!==null;outputReported ||= usage.output!==null;
     };
   }
   summary(days:number,today=new Date()):UsageSummary {

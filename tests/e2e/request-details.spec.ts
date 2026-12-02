@@ -55,7 +55,7 @@ test('cached main and branch messages show the details button next to the reques
     await expect(dialog.getByText('完整原始 JSON', { exact: true })).toHaveCount(0);
     const answer = dialog.locator('.request-direction').last().locator('pre');
     await expect(answer).not.toBeEmpty();
-    expect(JSON.parse((await answer.textContent())!)).toEqual([expect.any(String)]);
+    expect(JSON.parse((await answer.textContent())!)).toEqual([{ content: expect.any(String) }]);
     await dialog.getByText('对话内容', { exact: true }).click();
     const question = dialog.locator('pre').filter({ hasText: 'RAW主问题' });
     await expect(question).toBeVisible();
@@ -100,6 +100,7 @@ test('the breakdown shows reported input and output, expands tool steps and hide
   });
   const systemMessages = [{ role: 'developer', content: '系统规则' }, { role: 'developer', content: '项目规则' }];
   const tools = [{ type: 'function', name: 'memory_read' }];
+  const outputText = { type: 'output_text', text: '回答。', annotations: [] };
   const exchanges: ModelExchange[] = [
     {
       sequence: 1, api: 'responses', usage: { input: 40, output: 10 },
@@ -109,7 +110,7 @@ test('the breakdown shows reported input and output, expands tool steps and hide
     {
       sequence: 2, api: 'responses', usage: { input: 80, output: 20 },
       input: requestGroups({ input: [{ type: 'function_call_output', call_id: 'call', output: '工具资料' }] }),
-      output: [{ id: 'answer', label: '回答正文', characters: 3, items: [{ label: '模型正文', value: '回答。', characters: 3 }] }],
+      output: [{ id: 'answer', label: '回答正文', characters: 3, items: [{ label: '模型正文', value: outputText, characters: 3 }] }],
     },
   ];
   let unavailable = false;
@@ -136,6 +137,9 @@ test('the breakdown shows reported input and output, expands tool steps and hide
     await expect(definitions).toHaveCount(1);
     expect(JSON.parse((await definitions.textContent())!)).toEqual(tools);
     await dialog.getByText('第 2 次请求', { exact: true }).click();
+    const answerBlock = dialog.locator('pre').filter({ hasText: '回答。' });
+    await expect(answerBlock).toBeVisible();
+    expect(JSON.parse((await answerBlock.textContent())!)).toEqual([outputText]);
     await dialog.getByText('工具结果', { exact: true }).click();
     await expect(dialog.locator('pre').filter({ hasText: '工具资料' })).toBeVisible();
     await page.keyboard.press('Escape');

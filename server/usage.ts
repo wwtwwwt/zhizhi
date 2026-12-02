@@ -31,7 +31,9 @@ export class UsageRegistry {
     const row=this.store.one("SELECT json_extract(settings_json,'$.usage') AS usage_json FROM generations WHERE id=?",generationId);
     if(!row)return;
     const next:MessageUsage={...empty(),inputReportedRequests:0,outputReportedRequests:0,...JSON.parse(row.usage_json||'{}')};
-    for(const key of Object.keys(delta) as (keyof MessageUsage)[])next[key]+=delta[key]!;
+    for (const key of Object.keys(delta) as (keyof MessageUsage)[]) {
+      next[key] = (next[key] ?? 0) + (delta[key] ?? 0);
+    }
     this.store.run("UPDATE generations SET settings_json=json_set(settings_json,'$.usage',json(?)) WHERE id=?",JSON.stringify(next),generationId);
   }
   start(model:ModelConfig,generationId?:string):((usage:TokenUsage)=>void)|undefined {
@@ -41,16 +43,32 @@ export class UsageRegistry {
     this.store.run(`INSERT INTO usage_daily(day,model_id,name,model,requests) VALUES(?,?,?,?,1)
       ON CONFLICT(day,model_id) DO UPDATE SET requests=requests+1,name=excluded.name,model=excluded.model`,day,model.id,model.name,model.model);
     this.addMessageUsage(generationId,{requests:1});
-    let input=0,output=0,reported=false,inputReported=false,outputReported=false;
-    return usage=>{
-      const current=this.state();if(!current.enabled || current.epoch!==state.epoch)return;
-      const nextInput=Math.max(input,usage.input ?? 0),nextOutput=Math.max(output,usage.output ?? 0);
-      const hasReport=usage.input!==null || usage.output!==null;
-      const inputReport=!inputReported&&usage.input!==null,outputReport=!outputReported&&usage.output!==null;
-      if(nextInput===input && nextOutput===output && !inputReport && !outputReport)return;
-      this.store.run('UPDATE usage_daily SET input=input+?,output=output+?,reported=reported+? WHERE day=? AND model_id=?',nextInput-input,nextOutput-output,!reported&&hasReport?1:0,day,model.id);
-      this.addMessageUsage(generationId,{input:nextInput-input,output:nextOutput-output,total:nextInput-input+nextOutput-output,reportedRequests:!reported&&hasReport?1:0,inputReportedRequests:inputReport?1:0,outputReportedRequests:outputReport?1:0});
-      input=nextInput;output=nextOutput;reported ||= hasReport;inputReported ||= usage.input!==null;outputReported ||= usage.output!==null;
+    let input = 0, output = 0, cachedInput = 0;
+    let inputReported = false, outputReported = false;
+    return usage => {
+      const current = this.state();
+      if (!current.enabled || current.epoch !== state.epoch) return;
+      const inputDelta = Math.max(0, (usage.input ?? 0) - input);
+      const outputDelta = Math.max(0, (usage.output ?? 0) - output);
+      const cacheDelta = Math.max(0, (usage.cachedInput ?? 0) - cachedInput);
+      const firstInput = !inputReported && usage.input !== null;
+      const firstOutput = !outputReported && usage.output !== null;
+      if (!inputDelta && !outputDelta && !cacheDelta && !firstInput && !firstOutput) return;
+      const reportDelta = !inputReported && !outputReported && (firstInput || firstOutput) ? 1 : 0;
+      if (inputDelta || outputDelta || reportDelta) {
+        this.store.run('UPDATE usage_daily SET input=input+?,output=output+?,reported=reported+? WHERE day=? AND model_id=?',
+          inputDelta, outputDelta, reportDelta, day, model.id);
+      }
+      this.addMessageUsage(generationId, {
+        input: inputDelta, output: outputDelta, total: inputDelta + outputDelta, reportedRequests: reportDelta,
+        inputReportedRequests: Number(firstInput), outputReportedRequests: Number(firstOutput),
+        ...(cacheDelta ? { cachedInput: cacheDelta } : {}),
+      });
+      input += inputDelta;
+      output += outputDelta;
+      cachedInput += cacheDelta;
+      inputReported ||= firstInput;
+      outputReported ||= firstOutput;
     };
   }
   summary(days:number,today=new Date()):UsageSummary {

@@ -13,9 +13,11 @@ const model={id:'m',name:'测试模型',provider:'openai' as const,model:'test/m
 const setup=()=>{const dir=mkdtempSync(join(tmpdir(),'zhizhi-usage-')),store=new Store(dir);return {store,close:()=>{store.db.close();rmSync(dir,{recursive:true,force:true});}};};
 
 test('usage normalizes three protocols, includes cached input once, rejects invalid counters and never invents tokens',()=>{
- expect(readUsage('chat',{usage:{prompt_tokens:100,completion_tokens:20,total_tokens:120,prompt_tokens_details:{cached_tokens:40}}})).toEqual({input:100,output:20});
- expect(readUsage('responses',{type:'response.incomplete',response:{usage:{input_tokens:100,output_tokens:30,output_tokens_details:{reasoning_tokens:10}}}})).toEqual({input:100,output:30});
- expect(readUsage('messages',{message:{usage:{input_tokens:10,cache_creation_input_tokens:20,cache_read_input_tokens:30,output_tokens:0}}})).toEqual({input:60,output:0});
+ expect(readUsage('chat',{usage:{prompt_tokens:100,completion_tokens:20,total_tokens:120,prompt_tokens_details:{cached_tokens:40}}})).toEqual({input:100,output:20,cachedInput:40});
+ expect(readUsage('chat',{usage:{prompt_tokens:100,prompt_cache_hit_tokens:45,prompt_cache_miss_tokens:55}})).toEqual({input:100,output:null,cachedInput:45});
+ expect(readUsage('responses',{type:'response.incomplete',response:{usage:{input_tokens:100,input_tokens_details:{cached_tokens:50},output_tokens:30,output_tokens_details:{reasoning_tokens:10}}}})).toEqual({input:100,output:30,cachedInput:50});
+ expect(readUsage('messages',{message:{usage:{input_tokens:10,cache_creation_input_tokens:20,cache_read_input_tokens:30,output_tokens:0}}})).toEqual({input:60,output:0,cachedInput:30});
+ expect(readUsage('messages',{message:{usage:{input_tokens:10,cache_creation_input_tokens:20,cache_read_input_tokens:0}}})).toEqual({input:30,output:null});
  expect(readUsage('messages',{usage:{output_tokens:50}})).toEqual({input:null,output:50});
  expect(readUsage('chat',{usage:{prompt_tokens:-1,completion_tokens:'20'}})).toBeNull();expect(readUsage('chat',{})).toBeNull();
  expect(formatTokens(0)).toBe('0K');expect(formatTokens(1)).toBe('0.001K');expect(formatTokens(1250)).toBe('1.25K');expect(formatTokens(1200000)).toBe('1.2M');
@@ -50,9 +52,10 @@ test('message totals survive restart, isolate branches and partial reports, and 
   expect(store.settings().showMessageTokens).toBe(false);
   const session=store.createSession(),task=store.appendQuestion(session.root_stream_id,'问题',randomUUID());
   const first=store.usage.start(model,task.generationId)!,second=store.usage.start(model,task.generationId)!;
-  first({input:100,output:0});second({input:null,output:20});first({input:null,output:10});first({input:100,output:10});
+  first({input:100,output:0,cachedInput:40});second({input:null,output:20,cachedInput:12});first({input:null,output:10});first({input:100,output:10,cachedInput:40});
+  first({input:null,output:null,cachedInput:60});
   store.run("UPDATE generations SET status='streaming' WHERE id=?",task.generationId);store.end(task.generationId,'stopped','STOPPED','已经生成的内容');
-  const expected={requests:2,reportedRequests:2,input:100,output:30,total:130,inputReportedRequests:1,outputReportedRequests:2};
+  const expected={requests:2,reportedRequests:2,input:100,output:30,total:130,inputReportedRequests:1,outputReportedRequests:2,cachedInput:72};
   expect(store.stream(session.root_stream_id).messages[1].usage).toEqual(expected);
   const node=store.stream(session.root_stream_id).messages[1].slots[0].node;
   const branch=store.createBranch(node.id,0,2,'已经','分支问题',randomUUID());
@@ -75,7 +78,7 @@ for(const memoryEnabled of [false,true])test(`real generation requests count usa
  const server=createServer(createApp(store,{networkRequest:async(_input,init)=>{
   calls++;const body=JSON.parse(String(init?.body));
   if(fail)return new Response('',{status:503});
-  const usage=body.stream_options?.include_usage ? 'data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20}}\n\n' : '';
+  const usage=body.stream_options?.include_usage ? 'data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":75}}}\n\n' : '';
   return new Response('data: {"choices":[{"delta":{"content":"回答"}}]}\n\n'+usage+'data: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}});
  }}).app);
  await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${(server.address() as {port:number}).port}/api`;
@@ -87,10 +90,10 @@ for(const memoryEnabled of [false,true])test(`real generation requests count usa
   const run=async()=>{const generation=await(await send(`/streams/${session.root_stream_id}/messages`,'POST',{text:'问题',modelId:m.id,requestId:randomUUID()})).json();expect(generation.generationId,JSON.stringify(generation)).toBeTruthy();const response=await send(`/generations/${generation.generationId}/events`);for await(const _ of readSSE(response.body!)){};return generation;};
   const generation=await run();expect(store.usage.summary(30).totals).toMatchObject({requests:1,input:100,output:20,reportedRequests:1});
   const stream=await(await send(`/streams/${session.root_stream_id}`)).json();
-  expect(stream.messages.find((message:any)=>message.id===generation.messageId).usage).toEqual({requests:1,input:100,output:20,total:120,reportedRequests:1,inputReportedRequests:1,outputReportedRequests:1});
+  expect(stream.messages.find((message:any)=>message.id===generation.messageId).usage).toEqual({requests:1,input:100,output:20,total:120,reportedRequests:1,inputReportedRequests:1,outputReportedRequests:1,cachedInput:75});
   const detailsResponse=await send(`/messages/${generation.messageId}/requests`);expect(detailsResponse.headers.get('cache-control')).toBe('no-store');
   const details=await detailsResponse.json();expect(details.requests).toHaveLength(1);
-  expect(details.requests[0]).toMatchObject({usage:{input:100,output:20},output:[{id:'answer',items:[{value:'回答'}]}]});
+  expect(details.requests[0]).toMatchObject({usage:{input:100,output:20},output:[{id:'answer',items:[{value:{content:'回答'}}]}]});
   expect(JSON.stringify(details.requests[0].input)).toContain('问题');
   expect(details.requests[0]).not.toHaveProperty('raw');
   expect(JSON.stringify(details)).not.toContain('synthetic-key');

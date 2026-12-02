@@ -7,11 +7,12 @@ test('cache keeps the ten latest messages, evicts all their steps together and r
   const first = cache.begin('first');
   const raw = JSON.stringify({ model: 'stub', messages: [{ role: 'user', content: '问题' }] });
   const observe = first('chat', raw)!;
+  observe({ choices: [{ delta: { role: 'assistant' } }] }, null);
   observe({ choices: [{ delta: { content: '已收到' } }] }, { input: 120, output: 0 });
   observe({ choices: [{ delta: { content: '回答' } }] }, { input: null, output: 5 });
   first('chat', raw);
   expect(cache.get('first')).toMatchObject([
-    { sequence: 1, api: 'chat', usage: { input: 120, output: 5 }, output: [{ id: 'answer', items: [{ value: '已收到回答' }] }] },
+    { sequence: 1, api: 'chat', usage: { input: 120, output: 5 }, output: [{ id: 'answer', items: [{ value: { role: 'assistant', content: '已收到回答' } }] }] },
     { sequence: 2 },
   ]);
   for (let index = 0; index < 9; index++) cache.begin(String(index))('messages', '{}');
@@ -26,6 +27,22 @@ test('cache keeps the ten latest messages, evicts all their steps together and r
   observe({}, { input: 1, output: 1 });
   expect(cache.count('first')).toBe(0);
   expect(cache.count('newest')).toBe(0);
+});
+
+test('Responses keeps the text block shape before completion and takes annotations from the completed block', () => {
+  const cache = new RequestTraceCache();
+  const observe = cache.begin('answer')('responses', '{}')!;
+  const answer = () => cache.get('answer')[0].output.find(group => group.id === 'answer')!.items[0].value;
+  observe({ type: 'response.output_text.delta', output_index: 0, content_index: 0, delta: '第一段' }, null);
+  expect(answer()).toEqual({ type: 'output_text', text: '第一段' });
+
+  const completed = {
+    type: 'output_text', text: '第一段和第二段',
+    annotations: [{ type: 'url_citation', url: 'https://example.com', title: '来源', start_index: 0, end_index: 3 }],
+  };
+  observe({ type: 'response.content_part.done', output_index: 0, content_index: 0, part: completed }, null);
+  expect(answer()).toEqual(completed);
+  expect(cache.get('answer')[0].output[0].characters).toBe(7);
 });
 
 test('input shares count mixed text and tool content separately and exclude data URLs, opaque signatures and transport parameters', () => {

@@ -36,6 +36,7 @@ export function MessageTokenUsage({ usage, messageId }: { usage?: MessageUsage |
         <span id={id} role="tooltip" className="message-usage-tooltip">
           {usage ? <>
             <span>输入 <strong>{count(usage.input, usage.inputReportedRequests)}</strong></span>
+            {!!usage.cachedInput && <span>其中缓存命中 <strong>{usage.cachedInput.toLocaleString()} Token</strong></span>}
             <span>输出 <strong>{count(usage.output, usage.outputReportedRequests)}</strong></span>
           </> : <small>未记录到用量。仅显示服务商返回的数据，不做估算。</small>}
           {requests > 0 && <span className="message-usage-requests">

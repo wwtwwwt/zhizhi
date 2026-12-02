@@ -6,10 +6,15 @@ const count=(value:unknown):number|null=>typeof value==='number'&&Number.isSafeI
 export function readUsage(api:ApiType,item:any):TokenUsage|null {
   const usage=api==='chat'?item.usage:api==='responses'?item.response?.usage:item.message?.usage || item.usage;
   if(!usage)return null;
+  const cachedInput = api === 'messages' ? count(usage.cache_read_input_tokens)
+    : api === 'responses' ? count(usage.input_tokens_details?.cached_tokens)
+    : count(usage.prompt_tokens_details?.cached_tokens) ?? count(usage.prompt_cache_hit_tokens);
   let input=count(api==='chat'?usage.prompt_tokens:usage.input_tokens);
-  if(api==='messages' && input!==null)input+=(count(usage.cache_creation_input_tokens)??0)+(count(usage.cache_read_input_tokens)??0);
+  if(api==='messages' && input!==null)input+=(count(usage.cache_creation_input_tokens)??0)+(cachedInput??0);
   const output=count(api==='chat'?usage.completion_tokens:usage.output_tokens);
-  return input===null&&output===null?null:{input,output};
+  const hasCachedInput = cachedInput !== null && cachedInput > 0 && (input === null || cachedInput <= input);
+  if(input===null && output===null && !hasCachedInput)return null;
+  return {input,output,...(hasCachedInput?{cachedInput}:{})};
 }
 // Observe the existing stream as it is consumed. No tee, background reader,
 // second request or copy of the streaming transport is needed.

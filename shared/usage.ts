@@ -1,6 +1,6 @@
-export type TokenUsage = { input: number | null; output: number | null };
+export type TokenUsage = { input: number | null; output: number | null; cachedInput?: number };
 export type UsageTotals = { requests: number; reportedRequests: number; input: number; output: number; total: number };
-export type MessageUsage = UsageTotals & { inputReportedRequests: number; outputReportedRequests: number };
+export type MessageUsage = UsageTotals & { inputReportedRequests: number; outputReportedRequests: number; cachedInput?: number };
 export type UsageDay = UsageTotals & { date: string };
 export type UsageModel = UsageTotals & { id: string; name: string; model: string };
 export type UsageSummary = {

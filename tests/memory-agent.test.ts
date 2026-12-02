@@ -30,6 +30,7 @@ function response(res:ServerResponse,api:ApiType,step:number,call?:{name:string;
 }
 for(const api of ['chat','responses','messages'] as ApiType[])for(const webSearch of [false,true])test(`${api} reads and updates memory with webSearch=${webSearch}`,async()=>{
  const dir=mkdtempSync(join(tmpdir(),'zhizhi-memory-agent-')),store=new Store(dir),bodies:any[]=[],progress:any[]=[],wireBodies:string[]=[],captured:{api:ApiType;raw:string}[]=[];
+ store.saveSettings({...store.settings(),memoryEnabled:true});
  const main=store.memory.updateMain({expectedRevision:store.memory.readMain().revision,content:'## 表达偏好\n每轮先举例再解释。'});
  const saved=store.memory.update({title:'SCIP 变量状态',category:'运筹优化',keywords:['SCIP'],summary:'学习变量状态与 LP 列的关系',entries:[{section:'研究问题',kind:'observation',text:'正在比较变量状态与 LP 列的关系',evidence:'讨论研究问题',sources:[{excerpt:'变量状态与 LP 列有什么关系？'}]}],removeEntryIds:[]});
  const server=createServer(async(req,res)=>{
@@ -62,6 +63,7 @@ for(const api of ['chat','responses','messages'] as ApiType[])for(const webSearc
 });
 test('memory-only app dispatch persists writes before provider failure, no tools in original off path, no historical raw snapshots',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'zhizhi-memory-failure-')),store=new Store(dir),bodies:any[]=[];
+ store.saveSettings({...store.settings(),memoryEnabled:true});
  const main=store.memory.readMain();
  const upstream=createServer(async(req,res)=>{let raw='';for await(const part of req)raw+=part;const body=JSON.parse(raw);bodies.push(body);if(bodies.length===1)response(res,'chat',1,{name:'memory_update',args:{topicId:'main',expectedRevision:main.revision,content:'## 表达偏好\n先例子后原理',entries:[],removeEntryIds:[]}});else if(bodies.length===2){res.writeHead(500);res.end('{}');}else response(res,'chat',3);});
  const base=await listen(upstream),server=createServer(createApp(store).app),url=await listen(server);
@@ -79,6 +81,7 @@ test('memory-only app dispatch persists writes before provider failure, no tools
 
 for(const api of ['chat','responses','messages'] as ApiType[])test(`${api} memory-enabled model can answer directly without any tool call`,async()=>{
  const dir=mkdtempSync(join(tmpdir(),'zhizhi-memory-direct-')),store=new Store(dir),bodies:any[]=[];
+ store.saveSettings({...store.settings(),memoryEnabled:true});
  const server=createServer(async(req,res)=>{let raw='';for await(const part of req)raw+=part;bodies.push(JSON.parse(raw));response(res,api,1);});const base=await listen(server);
  try{
   const model:ModelConfig={id:'direct',provider:'openai',model:'stub',name:'stub',baseUrl:base+'/v1',apiType:api,supportsImages:false,parameters:[]};let text='';
@@ -89,6 +92,7 @@ for(const api of ['chat','responses','messages'] as ApiType[])test(`${api} memor
 
 test('memory and web tools share one execution cap',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'zhizhi-memory-cap-')),store=new Store(dir);let calls=0;
+ store.saveSettings({...store.settings(),memoryEnabled:true});
  const server=createServer(async(req,res)=>{
   let raw='';for await(const part of req)raw+=part;
   if(req.url==='/tools/search'){calls++;res.setHeader('Content-Type','application/json');res.end('{"results":[]}');return;}
@@ -106,6 +110,7 @@ test('memory and web tools share one execution cap',async()=>{
 
 test('rewrite uses memory read tools without exposing candidate mutation tools',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'zhizhi-memory-rewrite-')),store=new Store(dir),bodies:any[]=[];
+ store.saveSettings({...store.settings(),memoryEnabled:true});
  const upstream=createServer(async(req,res)=>{let raw='';for await(const part of req)raw+=part;bodies.push(JSON.parse(raw));response(res,'chat',1);});const base=await listen(upstream);
  const server=createServer(createApp(store).app),url=await listen(server);
  try{

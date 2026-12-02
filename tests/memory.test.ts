@@ -15,7 +15,7 @@ const input=():MemoryUpdate=>({title:'SCIP 学习',category:'运筹优化',keywo
 const tools=(extra:Partial<Parameters<typeof createMemoryTools>[0]>={})=>createMemoryTools({registry:store.memory,epoch:store.memory.epoch(),signal:new AbortController().signal,sources:[{messageId:randomUUID(),excerpt:'本轮用户提问'}],urls:()=>[],beforeTool:()=>{},...extra});
 const context={toolCallId:'test',messages:[]} as any;
 test('main Markdown and free-form topics persist independently without rebuilding the main body',()=>{
- expect(store.settings().memoryEnabled).toBe(true);expect(store.memory.list()).toEqual([]);
+ expect(store.settings().memoryEnabled).toBe(false);expect(store.memory.list()).toEqual([]);
  const topic=store.memory.update(input());
  const path=join(dir,'memory','topics',topic.id+'.md'),text=readFileSync(path,'utf8');
  expect(text).toContain('## 学习进展与判断');expect(text).toContain('模型推测');expect(text).toContain('## 来源');
@@ -37,6 +37,7 @@ test('revision conflicts never lose updates; merging removes only specified entr
  store.memory.delete(first.id,third.revision);expect(store.memory.list()).toHaveLength(0);
 });
 test('bounded index preserves whole items and can still search omitted topics; reads paginate',async()=>{
+ store.saveSettings({...store.settings(),memoryEnabled:true});
  for(let i=0;i<18;i++)store.memory.update({...input(),title:'主题'+i,summary:'摘要'.repeat(100)});
  const selected=store.memory.update({...input(),title:'与问题相关的 MIP',keywords:['MIP'],summary:'重要线索'});
  const index=store.memory.index('MIP',1000);expect(index).toContain(selected.id);expect(index).toContain('memory_search');
@@ -47,6 +48,7 @@ test('bounded index preserves whole items and can still search omitted topics; r
  const next=await service.memory_read.execute!({topicId:topic.id,offset:first.nextOffset},context) as any;expect(next.content).toBeTruthy();
 });
 test('tool updates are durable on cancellation; disabled and cleared epochs cannot refill',async()=>{
+ store.saveSettings({...store.settings(),memoryEnabled:true});
  const controller=new AbortController(),service=tools({signal:controller.signal});
  const created=await service.memory_update!.execute!(input(),context) as any;expect(created.topicId).toBeTruthy();
  controller.abort();expect(store.memory.read(created.topicId).entries[0].sources[0].messageId).toBeTruthy();
@@ -55,6 +57,7 @@ test('tool updates are durable on cancellation; disabled and cleared epochs cann
  const beforeClear=tools();store.memory.clear();await expect(beforeClear.memory_search.execute!({query:'SCIP',offset:0},context)).rejects.toThrow('关闭或清空');expect(store.memory.list()).toEqual([]);
 });
 test('rewrite exposes read tools only; path escapes and unavailable sources are rejected',async()=>{
+ store.saveSettings({...store.settings(),memoryEnabled:true});
  const readonly=tools({readonly:true});expect(readonly.memory_update).toBeUndefined();expect(readonly.memory_delete).toBeUndefined();
  const service=tools();const bad=await service.memory_update!.execute!({...input(),entries:[{...input().entries[0],sources:[{messageId:randomUUID(),excerpt:'不是当前对话'}]}]},context) as any;
  expect(bad.code).toBe('MEMORY_SOURCE');expect(store.memory.list()).toEqual([]);
@@ -70,6 +73,7 @@ test('deleting chats keeps memory and unavailable provenance, global clear remov
  store.clearData();expect(store.memory.list()).toEqual([]);
 });
 test('memory API validates confirmation and revisions; disable retains files',async()=>{
+ store.saveSettings({...store.settings(),memoryEnabled:true});
  const server=createServer(createApp(store).app);await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const base=`http://127.0.0.1:${(server.address() as any).port}/api`;
  const topic=store.memory.update(input());
  try{
@@ -99,6 +103,7 @@ test('forgetting entries removes stale summaries and deleting the final entry re
 
 
 test('main is editable through the same tools and conflict checking, and is never silently truncated',async()=>{
+ store.saveSettings({...store.settings(),memoryEnabled:true});
  const main=store.memory.readMain(),service=tools();
  const updated=await service.memory_update!.execute!({topicId:'main',expectedRevision:main.revision,content:'## 通用约定\n解释时优先举例。',entries:[],removeEntryIds:[]},context) as any;
  expect(updated.topicId).toBe('main');expect(store.memory.context('完全无关',80)).toContain('解释时优先举例。');

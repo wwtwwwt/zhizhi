@@ -22,7 +22,11 @@ test('cached main and branch messages show the details button next to the reques
     const stream: Stream = await (await request.get(`/api/streams/${session.root_stream_id}`)).json();
     const node = stream.messages.find(message => message.role === 'assistant')!.slots.find(slot => slot.node.selection_text.length > 2)!.node;
     const branch = await (await request.post('/api/branches', {
-      data: { sourceNodeId: node.id, start: 0, end: 2, selectedText: node.selection_text.slice(0, 2), question: 'RAW分支问题', modelId: model.id, requestId: crypto.randomUUID() },
+      data: {
+        sourceNodeId: node.id, start: 0, end: 2, selectedText: node.selection_text.slice(0, 2),
+        question: 'RAW分支问题', modelId: model.id, requestId: crypto.randomUUID(),
+        attachments: [{ name: '资料.txt', kind: 'text', mime: 'text/plain', data: '正文资料' }],
+      },
     })).json();
     await finish(request, branch);
     await page.goto('/');
@@ -45,15 +49,15 @@ test('cached main and branch messages show the details button next to the reques
 
     const dialog = page.getByRole('dialog', { name: '请求详情', exact: true });
     await expect(dialog.getByRole('img', { name: '输入与输出 Token 占比' })).toBeVisible();
-    await expect(dialog.getByText('发送的请求', { exact: true })).toBeVisible();
-    await expect(dialog.getByText('模型的返回', { exact: true })).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: /^发送的请求/ })).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: /^模型的返回/ })).toBeVisible();
+    await expect(dialog.getByText('Token 占比可能不准确。')).toHaveCount(0);
     await expect(dialog.getByText('完整原始 JSON', { exact: true })).toHaveCount(0);
+    await expect(dialog.locator('.request-direction').last().locator('pre')).not.toBeEmpty();
     await dialog.getByText('对话内容', { exact: true }).click();
-    await dialog.getByText('messages[1] · user', { exact: true }).click();
-    await expect(dialog.locator('pre').filter({ hasText: 'RAW主问题' })).toHaveCount(1);
-    await dialog.getByText('回答正文', { exact: true }).click();
-    await dialog.getByText('模型正文', { exact: true }).click();
-    await expect(dialog.locator('pre').last()).not.toBeEmpty();
+    await expect(dialog.locator('pre').filter({ hasText: 'RAW主问题' })).toBeVisible();
+    await dialog.getByText('请求参数', { exact: true }).click();
+    await expect(dialog.locator('pre').filter({ hasText: '"stream": true' })).toBeVisible();
 
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
@@ -62,10 +66,11 @@ test('cached main and branch messages show the details button next to the reques
     const child = branchDialog.locator('.message-usage-summary');
     await child.hover();
     await child.getByRole('button', { name: '查看详情', exact: true }).click();
+    await expect(dialog.getByText('此轮包含图片或文件，Token 占比可能不准确。')).toBeVisible();
     await dialog.getByText('对话内容', { exact: true }).click();
-    const entries = dialog.locator('.request-items').getByText(/messages\[\d+\] · user/);
-    await entries.last().click();
-    await expect(dialog.locator('pre')).toContainText('RAW分支问题');
+    await expect(dialog.locator('pre').filter({ hasText: 'RAW分支问题' })).toBeVisible();
+    await dialog.getByText('图片与文件', { exact: true }).click();
+    await expect(dialog.locator('pre').filter({ hasText: '正文资料' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(branchDialog).toBeVisible();
@@ -118,8 +123,7 @@ test('the breakdown shows reported input and output, expands tool steps and hide
     await expect(dialog.locator('.request-breakdown-legend')).toContainText('输入 · 工具结果 约 53%');
     await dialog.getByText('第 2 次请求', { exact: true }).click();
     await dialog.getByText('工具结果', { exact: true }).click();
-    await dialog.getByText('input[0] · function_call_output', { exact: true }).click();
-    await expect(dialog.locator('pre')).toContainText('工具资料');
+    await expect(dialog.locator('pre').filter({ hasText: '工具资料' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
 

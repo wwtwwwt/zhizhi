@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {Store} from '../server/store';
 import {createApp} from '../server/app';
 import {readUsage,trackedRequest} from '../server/providers/usage';
-import {formatTokens,localDay} from '../shared/usage';
+import {formatMessageTokens,formatTokens,localDay} from '../shared/usage';
 import {readSSE} from '../shared/sse';
 const model={id:'m',name:'测试模型',provider:'openai' as const,model:'test/model',baseUrl:'https://example.com/v1',parameters:[],supportsImages:false};
 const setup=()=>{const dir=mkdtempSync(join(tmpdir(),'zhizhi-usage-')),store=new Store(dir);return {store,close:()=>{store.db.close();rmSync(dir,{recursive:true,force:true});}};};
@@ -19,6 +19,8 @@ test('usage normalizes three protocols, includes cached input once, rejects inva
  expect(readUsage('messages',{usage:{output_tokens:50}})).toEqual({input:null,output:50});
  expect(readUsage('chat',{usage:{prompt_tokens:-1,completion_tokens:'20'}})).toBeNull();expect(readUsage('chat',{})).toBeNull();
  expect(formatTokens(0)).toBe('0K');expect(formatTokens(1)).toBe('0.001K');expect(formatTokens(1250)).toBe('1.25K');expect(formatTokens(1200000)).toBe('1.2M');
+ expect(formatMessageTokens(236)).toBe('236');expect(formatMessageTokens(1_250)).toBe((1_250).toLocaleString());
+ expect(formatMessageTokens(10_000)).toBe((10_000).toLocaleString());expect(formatMessageTokens(12_500)).toBe('12.5K');
 });
 test('daily aggregates survive restart, retain after model/chat deletion, de-duplicate cumulative reports and reject old callbacks after disable',()=>{
  const env=setup();let store=env.store;

@@ -143,6 +143,7 @@ body,.workspace,.branch-dialog,.branch-header,.manage-dialog,.block-menu,.select
 .settings-tabs{display:flex;flex-direction:column;gap:2px;border-right:1px solid var(--neutral-7,#eee);padding-right:10px}
 .settings-tabs button{display:flex;align-items:center;gap:7px;min-height:30px;padding:6px 8px;font-size:12px;line-height:18px;border-radius:5px;text-align:left;color:var(--neutral-2,#777)}
 .settings-tabs button svg{width:14px;height:14px;flex-shrink:0}.settings-tabs button:hover{background:var(--neutral-8,#f7f7f7)}.settings-tabs button[aria-selected=true]{background:var(--neutral-7,#f1f1f1);color:var(--neutral-1,#333)}
+.settings-beta{font-size:9px;line-height:1.25;color:var(--neutral-3,#888);border:1px solid var(--line);border-radius:4px;padding:1px 4px}
 .settings-tab-content{min-width:0;max-width:680px;padding:0 0 16px}.settings-tab-content>h2{font-size:14px;font-weight:550;line-height:20px;margin:5px 0 14px}
 .settings-tab-content .model-manager-body{padding:0;overflow:visible}.settings-tab-content .model-list-heading{margin-bottom:10px;min-height:30px}
 .general-settings{width:100%;max-width:none}
@@ -636,6 +637,9 @@ html.native-mac-sidebar:has(.branch-dialog,.manage-dialog,.image-viewer) .topbar
 .request-fold>summary>span{margin-left:3px}
 .request-fold>summary>small{font-size:10px;color:var(--neutral-3,#888);margin-left:10px;font-weight:400}
 .request-step>summary{font-weight:500;color:var(--neutral-1,#333)}
-.request-body,.request-items{padding:0 0 6px 12px}
-.request-items>.request-fold>summary{font-size:11px}
+.request-body{padding:0 0 6px 12px}
+.request-direction h3{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 10px;margin:4px 0 8px;font-size:12px;font-weight:550;color:var(--neutral-1,#333)}
+.request-direction+.request-direction{margin-top:14px}
+.request-direction h3 small,.request-item p{margin:0;font-size:10px;font-weight:400;color:var(--neutral-3,#888)}
+.request-item p{margin:0 0 4px;overflow-wrap:anywhere}
 .request-details pre{margin:0 0 8px;padding:10px;border:1px solid var(--line);border-radius:5px;background:var(--reading-surface);color:var(--neutral-1,#333);font:11px/1.7 "SFMono-Regular",Consolas,monospace;white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;max-height:48vh;user-select:text}

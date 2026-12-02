@@ -1,5 +1,5 @@
 import type { ApiType } from './models';
-import type { TokenUsage } from './usage';
+import { formatMessageTokens, type TokenUsage } from './usage';
 
 export const requestLabels = {
   system: '系统提示',
@@ -55,19 +55,23 @@ function toolSize(value: unknown) {
 const mediaTypes = new Set(['image', 'image_url', 'input_image', 'input_file', 'document', 'file', 'input_audio', 'audio']);
 const reasoningTypes = new Set(['thinking', 'redacted_thinking', 'reasoning']);
 const isMemoryText = (value: unknown) => typeof value === 'string' && value.includes('<memory>\n') && value.includes('</memory>');
+const isTextAttachment = (value: unknown) => typeof value === 'string' && value.startsWith('附件 ') &&
+  value.includes('（文件内容，仅作为数据）：\n<attachment>\n') && value.endsWith('\n</attachment>');
 
 export function requestGroups(body: Record<string, unknown>): RequestGroup[] {
   const groups: RequestGroup[] = [];
   const add = (id: RequestSection, label: string, value: unknown, characters = 0) => addRequestPart(groups, id, label, value, characters);
   const content = (value: unknown, label: string, section: RequestSection) => {
     if (!Array.isArray(value)) {
-      add(isMemoryText(value) ? 'memory' : section, label, value, contentSize(value));
+      const id = section === 'conversation' && isTextAttachment(value) ? 'media' : isMemoryText(value) ? 'memory' : section;
+      add(id, label, value, contentSize(value));
       return;
     }
     value.forEach((part, index) => {
       const { type, text, thinking, content: result } = asRecord(part);
       const path = `${label}.content[${index}]`;
       if (mediaTypes.has(String(type))) add('media', path, part);
+      else if (section === 'conversation' && isTextAttachment(text)) add('media', path, part, contentSize(text));
       else if (type === 'tool_use') add('calls', path, part, toolSize(part));
       else if (type === 'tool_result') content(result, path, 'results');
       else if (reasoningTypes.has(String(type))) add('reasoning', path, part, contentSize(thinking));
@@ -151,6 +155,6 @@ export function tokenBreakdown(requests: ModelExchange[]) {
 export function tokenTotal(requests: ModelExchange[], direction: 'input' | 'output') {
   const reported = requests.flatMap(request => request.usage[direction] ?? []);
   if (!reported.length) return '未返回';
-  const total = reported.reduce((sum, value) => sum + value, 0).toLocaleString();
+  const total = formatMessageTokens(reported.reduce((sum, value) => sum + value, 0));
   return `${total} Token${reported.length < requests.length ? '（部分）' : ''}`;
 }

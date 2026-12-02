@@ -11,6 +11,9 @@ export function formatTokens(value: number) {
   const unit = value >= 1e6 ? 'M' : 'K', divisor = value >= 1e6 ? 1e6 : 1e3;
   return `${Number((value / divisor).toFixed(value >= divisor * 100 ? 0 : value >= divisor * 10 ? 1 : value < divisor ? 3 : 2))}${unit}`;
 }
+export function formatMessageTokens(value: number) {
+  return value > 10_000 ? formatTokens(value) : value.toLocaleString();
+}
 export function localDay(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
 }

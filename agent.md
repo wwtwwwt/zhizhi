@@ -41,7 +41,7 @@ Electron桌面版及本地Web预览已实现，应用名枝知／zhizhi，macOS�
 
 ## 当前实现
 
-React19／TypeScript／Vite、Express5、Node24内置SQLite；服务端与前端共用Markdown AST、选区位置规范及SSE解析。模型支持Chat Completions／Responses／Anthropic Messages，apiType及可选authType存现有模型JSON，未指定apiType时为chat；统一请求／事件转换在server/providers/protocol.ts，共用chat.ts流式生命周期。Responses每次发完整上下文、store=false，不依赖服务端会话；Messages独立system及图片source。默认固定模拟模型，无新表。联网自动模式使用AI SDK Core执行DeepSeek／Tavily／Exa MCP搜索读取循环，三种API均可用；工具协议、网页及执行记录仅本轮保留，不持久化，无新增表。记忆默认开启，和联网独立组成同一工具循环；只有两者都关闭才走原单次请求。记忆使用模型维护的常驻memory/MEMORY.md及按需读取的topics/主题文件，子主题索引运行时生成，无新表，复用当前对话模型；fake不读写记忆。
+React19／TypeScript／Vite、Express5、Node24内置SQLite；服务端与前端共用Markdown AST、选区位置规范及SSE解析。模型支持Chat Completions／Responses／Anthropic Messages，apiType及可选authType存现有模型JSON，未指定apiType时为chat；统一请求／事件转换在server/providers/protocol.ts，共用chat.ts流式生命周期。Responses每次发完整上下文、store=false，不依赖服务端会话；Messages独立system及图片source。默认固定模拟模型，无新表。联网自动模式使用AI SDK Core执行DeepSeek／Tavily／Exa MCP搜索读取循环，三种API均可用；工具协议、网页及执行记录仅本轮保留，不持久化，无新增表。记忆（Beta）默认关闭，和联网独立组成同一工具循环；只有两者都关闭才走原单次请求。记忆使用模型维护的常驻memory/MEMORY.md及按需读取的topics/主题文件，子主题索引运行时生成，无新表，复用当前对话模型；fake不读写记忆。
 
 数据默认`.learnhelper/`，LEARNHELPER_DATA_DIR覆盖。server/schema.sql直接初始化，无旧开发库升级；当前结构正常重启保留数据，残留任务恢复interrupted。浏览器预览Key存secrets.json的modelKeys；桌面版通过注入SecretCodec使用safeStorage加密同文件，权限0600，不返回前端。开发与正式桌面数据分别存系统应用数据目录的zhizhi-development／zhizhi，不自动迁移预览数据。
 
@@ -208,3 +208,5 @@ Markdown硬换行仅渲染保留偏移的newline，取消与br重复导致的空
 2026-12-01：通用新增showMessageTokens展示开关，默认false；主流／分支已结束AI回复右下角显示本轮输入＋输出K／M总量，悬停或键盘聚焦查看精确输入／输出及模型请求次数，包含联网和记忆循环。复用usage回调与generations.settings_json.usage保存计数及输入／输出返回完整性，不新增表／列；重复累计报告去重，停止／失败保留已返回部分，缺失不估算。展示关闭仅隐藏；统计关闭清空日聚合及消息计数，旧回调周期隔离，删除聊天随generation清理消息计数。58项相关代码检查、3项无截图界面检查、类型／生产／Electron主进程构建及macOS临时数据桌面检查通过，仅合成数据和本机模拟服务。详见17。
 
 2026-12-02：Token 浮窗按需检查缓存，在请求次数同一行右侧显示「查看详情」。详情顶部用占比条呈现输入和输出，下方按每次模型请求折叠真实发送内容及模型返回。使用服务商报告的输入和输出总量，已报告的推理 Token 单独计入，其余按可见字符估算。缺少总量时按可见字符估算。请求参数、附件编码和不透明签名不计入字符。主对话与分支共用最近 10 条 AI 消息的进程内缓存，同一消息的所有 agent loop 步骤一起保留或淘汰。显示和统计同时开启时采集，重启、关闭任一开关、删除消息或清空数据清理相应缓存。详情接口按需读取，无完整 JSON 展示，不落盘。30 项相关代码检查、4 项无截图界面检查、生产构建及 Electron 主进程构建通过，仅使用本地模拟。详见17。
+
+消息 Token 和详情总量在 10,000 以内显示整数，超过后使用紧凑单位。展开内容分类即可查看请求和模型返回，回答正文默认展开，参数集中展示。仅请求中包含图片或文件时提示占比可能不准确。设置页将记忆标为 Beta，新默认值为关闭，已保存的开关继续生效。41 项相关代码检查、7 项无截图界面检查、生产构建及 Electron 主进程构建通过。详见17、18。

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { formatTokens, type MessageUsage } from '../shared/usage';
+import { formatMessageTokens, type MessageUsage } from '../shared/usage';
 import { RequestDetails } from './RequestDetails';
 
 export function MessageTokenUsage({ usage, messageId }: { usage?: MessageUsage | null; messageId: string }) {
@@ -22,7 +22,7 @@ export function MessageTokenUsage({ usage, messageId }: { usage?: MessageUsage |
   };
   const reported = !!usage?.reportedRequests;
   const incomplete = !!usage && (usage.inputReportedRequests < usage.requests || usage.outputReportedRequests < usage.requests);
-  const label = reported ? `${incomplete ? '已知 ' : ''}${formatTokens(usage.total)} Token` : '— Token';
+  const label = reported ? `${incomplete ? '已知 ' : ''}${formatMessageTokens(usage.total)} Token` : '— Token';
   const requests = usage?.requests || cachedRequests;
   const count = (value: number, reports: number) => reports ? `${value.toLocaleString()}${reports < requests ? '（部分）' : ''}` : '未返回';
   return <>

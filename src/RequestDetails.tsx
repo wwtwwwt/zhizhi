@@ -57,7 +57,7 @@ function RequestContent({ request, direction, empty }: { request: ModelExchange;
 }
 
 function RequestValue({ value }: { value: unknown }) {
-  return <pre>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</pre>;
+  return <pre>{JSON.stringify(value, null, 2)}</pre>;
 }
 
 export function RequestDetails({ messageId, onClose, onMissing }: { messageId: string; onClose: () => void; onMissing: () => void }) {

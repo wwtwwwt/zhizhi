@@ -61,10 +61,10 @@ const isTextAttachment = (value: unknown) => typeof value === 'string' && value.
 export function requestGroups(body: Record<string, unknown>): RequestGroup[] {
   const groups: RequestGroup[] = [];
   const add = (id: RequestSection, label: string, value: unknown, characters = 0) => addRequestPart(groups, id, label, value, characters);
-  const content = (value: unknown, label: string, section: RequestSection) => {
+  const content = (value: unknown, label: string, section: RequestSection, wireItem = value) => {
     if (!Array.isArray(value)) {
       const id = section === 'conversation' && isTextAttachment(value) ? 'media' : isMemoryText(value) ? 'memory' : section;
-      add(id, label, value, contentSize(value));
+      add(id, label, wireItem, contentSize(value));
       return;
     }
     value.forEach((part, index) => {
@@ -91,11 +91,16 @@ export function requestGroups(body: Record<string, unknown>): RequestGroup[] {
         if (type === 'function_call' || type === 'custom_tool_call') {
           add('calls', label, item, toolSize(item));
         } else if (type === 'function_call_output' || type === 'custom_tool_call_output') {
-          content(output, label, 'results');
+          content(output, label, 'results', item);
         } else if (type === 'reasoning') {
           add('reasoning', label, item, Array.isArray(summary) ? summary.reduce((sum, part) => sum + contentSize(asRecord(part).text), 0) : 0);
         } else {
-          if (message != null) content(message, label, role === 'system' || role === 'developer' ? 'system' : role === 'tool' || role === 'function' ? 'results' : 'conversation');
+          if (message != null) {
+            const section = role === 'system' || role === 'developer' ? 'system' : role === 'tool' || role === 'function' ? 'results' : 'conversation';
+            // A mixed message already displays its tool calls and reasoning in separate groups.
+            const wireItem = tool_calls || function_call || reasoning_content ? message : item;
+            content(message, label, section, wireItem);
+          }
           if (Array.isArray(tool_calls)) add('calls', label, tool_calls, tool_calls.reduce((sum, call) => sum + toolSize(call), 0));
           if (function_call) add('calls', label, function_call, toolSize(function_call));
           if (typeof reasoning_content === 'string') add('reasoning', label, reasoning_content, contentSize(reasoning_content));

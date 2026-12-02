@@ -53,9 +53,13 @@ test('cached main and branch messages show the details button next to the reques
     await expect(dialog.getByRole('heading', { name: /^模型的返回/ })).toBeVisible();
     await expect(dialog.getByText('Token 占比可能不准确。')).toHaveCount(0);
     await expect(dialog.getByText('完整原始 JSON', { exact: true })).toHaveCount(0);
-    await expect(dialog.locator('.request-direction').last().locator('pre')).not.toBeEmpty();
+    const answer = dialog.locator('.request-direction').last().locator('pre');
+    await expect(answer).not.toBeEmpty();
+    expect(typeof JSON.parse((await answer.textContent())!)).toBe('string');
     await dialog.getByText('对话内容', { exact: true }).click();
-    await expect(dialog.locator('pre').filter({ hasText: 'RAW主问题' })).toBeVisible();
+    const question = dialog.locator('pre').filter({ hasText: 'RAW主问题' });
+    await expect(question).toBeVisible();
+    expect(JSON.parse((await question.textContent())!)).toEqual({ role: 'user', content: 'RAW主问题' });
     await dialog.getByText('请求参数', { exact: true }).click();
     await expect(dialog.locator('pre').filter({ hasText: '"stream": true' })).toBeVisible();
 

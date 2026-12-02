@@ -47,16 +47,15 @@ function RequestContent({ request, direction, empty }: { request: ModelExchange;
   };
   if (!groups.length) return <p className="request-empty">{empty}</p>;
   return groups.map(group => <Fold key={group.id} label={group.label} meta={share(group.id)} initial={group.id === 'answer'}>
-    {group.id === 'parameters'
-      ? <RequestValue value={Object.fromEntries(group.items.map(item => [item.label, item.value]))} />
-      : group.items.map((item, index) => <div className="request-item" key={index}>
-          {(group.items.length > 1 || group.id === 'calls' || group.id === 'reasoning') && <p>{item.label}</p>}
-          <RequestValue value={item.value} />
-        </div>)}
+    <RequestGroupJson group={group} />
   </Fold>);
 }
 
-function RequestValue({ value }: { value: unknown }) {
+function RequestGroupJson({ group }: { group: RequestGroup }) {
+  const containsLists = group.id === 'tools' || group.id === 'calls';
+  const value = group.id === 'parameters'
+    ? Object.fromEntries(group.items.map(item => [item.label, item.value]))
+    : group.items.flatMap(item => containsLists ? item.value : [item.value]);
   return <pre>{JSON.stringify(value, null, 2)}</pre>;
 }
 

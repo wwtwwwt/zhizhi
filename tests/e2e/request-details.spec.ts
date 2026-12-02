@@ -55,11 +55,11 @@ test('cached main and branch messages show the details button next to the reques
     await expect(dialog.getByText('完整原始 JSON', { exact: true })).toHaveCount(0);
     const answer = dialog.locator('.request-direction').last().locator('pre');
     await expect(answer).not.toBeEmpty();
-    expect(typeof JSON.parse((await answer.textContent())!)).toBe('string');
+    expect(JSON.parse((await answer.textContent())!)).toEqual([expect.any(String)]);
     await dialog.getByText('对话内容', { exact: true }).click();
     const question = dialog.locator('pre').filter({ hasText: 'RAW主问题' });
     await expect(question).toBeVisible();
-    expect(JSON.parse((await question.textContent())!)).toEqual({ role: 'user', content: 'RAW主问题' });
+    expect(JSON.parse((await question.textContent())!)).toEqual([{ role: 'user', content: 'RAW主问题' }]);
     await dialog.getByText('请求参数', { exact: true }).click();
     await expect(dialog.locator('pre').filter({ hasText: '"stream": true' })).toBeVisible();
 
@@ -98,10 +98,12 @@ test('the breakdown shows reported input and output, expands tool steps and hide
     };
     await route.fulfill({ response, json: stream });
   });
+  const systemMessages = [{ role: 'developer', content: '系统规则' }, { role: 'developer', content: '项目规则' }];
+  const tools = [{ type: 'function', name: 'memory_read' }];
   const exchanges: ModelExchange[] = [
     {
       sequence: 1, api: 'responses', usage: { input: 40, output: 10 },
-      input: requestGroups({ instructions: '系统规则', input: [{ role: 'user', content: '查资料' }], tools: [{ type: 'function', name: 'memory_read' }] }),
+      input: requestGroups({ input: [...systemMessages, { role: 'user', content: '查资料' }], tools }),
       output: [{ id: 'calls', label: '工具调用', characters: 2, items: [{ label: 'memory_read', value: '{}', characters: 2 }] }],
     },
     {
@@ -125,6 +127,14 @@ test('the breakdown shows reported input and output, expands tool steps and hide
     await expect(dialog.locator('.request-token-totals')).toContainText('输入 120 Token');
     await expect(dialog.locator('.request-token-totals')).toContainText('输出 30 Token');
     await expect(dialog.locator('.request-breakdown-legend')).toContainText('输入 · 工具结果 约 53%');
+    await dialog.getByText('系统提示', { exact: true }).click();
+    const system = dialog.locator('pre').filter({ hasText: '系统规则' });
+    await expect(system).toContainText('项目规则');
+    expect(JSON.parse((await system.textContent())!)).toEqual(systemMessages);
+    await dialog.getByText('工具定义', { exact: true }).click();
+    const definitions = dialog.locator('pre').filter({ hasText: 'memory_read' });
+    await expect(definitions).toHaveCount(1);
+    expect(JSON.parse((await definitions.textContent())!)).toEqual(tools);
     await dialog.getByText('第 2 次请求', { exact: true }).click();
     await dialog.getByText('工具结果', { exact: true }).click();
     await expect(dialog.locator('pre').filter({ hasText: '工具资料' })).toBeVisible();

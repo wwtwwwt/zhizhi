@@ -640,6 +640,5 @@ html.native-mac-sidebar:has(.branch-dialog,.manage-dialog,.image-viewer) .topbar
 .request-body{padding:0 0 6px 12px}
 .request-direction h3{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 10px;margin:4px 0 8px;font-size:12px;font-weight:550;color:var(--neutral-1,#333)}
 .request-direction+.request-direction{margin-top:14px}
-.request-direction h3 small,.request-item p{margin:0;font-size:10px;font-weight:400;color:var(--neutral-3,#888)}
-.request-item p{margin:0 0 4px;overflow-wrap:anywhere}
+.request-direction h3 small{margin:0;font-size:10px;font-weight:400;color:var(--neutral-3,#888)}
 .request-details pre{margin:0 0 8px;padding:10px;border:1px solid var(--line);border-radius:5px;background:var(--reading-surface);color:var(--neutral-1,#333);font:11px/1.7 "SFMono-Regular",Consolas,monospace;white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;max-height:48vh;user-select:text}

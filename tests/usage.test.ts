@@ -110,10 +110,38 @@ for(const memoryEnabled of [false,true])test(`real generation requests count usa
   const restarted=createServer(createApp(store).app);await new Promise<void>(resolve=>restarted.listen(0,'127.0.0.1',resolve));
   try{const response=await fetch(`http://127.0.0.1:${(restarted.address() as {port:number}).port}/api/messages/${latest.messageId}/requests`);expect((await response.json()).requests).toHaveLength(0);}finally{restarted.closeAllConnections();await new Promise<void>(resolve=>restarted.close(()=>resolve()));}
   await send(`/sessions/${session.id}`,'DELETE');await send(`/models/${m.id}`,'DELETE');expect(store.usage.summary(30).totals.total).toBe(120);
+  const calendar=await send('/usage/calendar');
+  expect(calendar.headers.get('cache-control')).toBe('no-store');
+  const recent=await calendar.json();
+  expect(recent.years).toEqual([new Date().getFullYear()]);
+  expect(recent.daily).toHaveLength(365);
+  expect(recent.daily.at(-1)).toMatchObject({ date: localDay(), total: 120 });
   expect((await send('/usage','PUT',{enabled:false})).status).toBe(400);expect(store.usage.state().enabled).toBe(true);
   expect((await send('/usage','PUT',{enabled:false,confirmClear:true})).status).toBe(200);expect(store.usage.summary(365).models).toHaveLength(0);
+  expect(await(await send('/usage/calendar')).json()).toEqual({years:[],daily:[]});
+  expect((await send(`/usage/calendar?year=${new Date().getFullYear()+1}`)).status).toBe(400);
   expect((await send('/usage?days=999')).status).toBe(400);
  }finally{server.closeAllConnections();await new Promise<void>(r=>server.close(()=>r()));close();}
+});
+
+test('usage calendars retain historical years, leap days and per-day totals across models', () => {
+  const { store, close } = setup();
+  try {
+    store.run("INSERT INTO usage_daily VALUES('2024-02-29','m','测试模型','test',2,1,100,20)");
+    store.run("INSERT INTO usage_daily VALUES('2024-02-29','other','另一模型','test',1,1,40,10)");
+    store.run("INSERT INTO usage_daily VALUES('2026-01-03','m','测试模型','test',1,0,0,0)");
+    const today = new Date(2026, 0, 3, 12);
+    const recent = store.usage.calendar(undefined, today);
+    expect(recent.years).toEqual([2026, 2024]);
+    expect(recent.daily).toHaveLength(365);
+    expect(recent.daily[0].date).toBe('2025-01-04');
+    expect(recent.daily.at(-1)).toMatchObject({ date: '2026-01-03', requests: 1, reportedRequests: 0 });
+    const historical = store.usage.calendar(2024, today);
+    expect(historical.daily).toHaveLength(366);
+    expect(historical.daily.find(day => day.date === '2024-02-29')).toEqual({ date: '2024-02-29', requests: 3, reportedRequests: 2, input: 140, output: 30, total: 170 });
+    expect(historical.daily.at(-1)).toMatchObject({ date: '2024-12-31', total: 0 });
+    expect(store.usage.calendar(2026, today).daily).toHaveLength(3);
+  } finally { close(); }
 });
 
 test('date windows zero-fill days, exclude older data and aggregate model snapshots independently',()=>{

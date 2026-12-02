@@ -199,6 +199,11 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
     const days=z.coerce.number().refine(value=>[30,90,365].includes(value)).parse(req.query.days || 30);
     res.set('Cache-Control','no-store').json(store.usage.summary(days));
   });
+  app.get('/api/usage/calendar', (req, res) => {
+    const today = new Date();
+    const year = z.coerce.number().int().min(1000).max(today.getFullYear()).optional().parse(req.query.year);
+    res.set('Cache-Control', 'no-store').json(store.usage.calendar(year, today));
+  });
   app.put('/api/usage', (req,res)=>{
     const data=z.object({enabled:z.boolean(),confirmClear:z.boolean().optional()}).parse(req.body);
     if(!data.enabled && !data.confirmClear)throw new AppError(400,'CONFIRM_CLEAR_USAGE','关闭统计将删除全部统计数据，请先确认');

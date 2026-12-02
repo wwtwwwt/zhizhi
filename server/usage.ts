@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Store } from './store';
 import type { ModelConfig } from '../shared/models';
-import { localDay, type MessageUsage, type TokenUsage, type UsageDay, type UsageModel, type UsageSummary, type UsageTotals } from '../shared/usage';
+import { localDay, type MessageUsage, type TokenUsage, type UsageCalendarData, type UsageDay, type UsageModel, type UsageSummary, type UsageTotals } from '../shared/usage';
 
 export const usageSchema = `CREATE TABLE IF NOT EXISTS usage_daily(
   day TEXT NOT NULL, model_id TEXT NOT NULL, name TEXT NOT NULL, model TEXT NOT NULL,
@@ -70,6 +70,30 @@ export class UsageRegistry {
       inputReported ||= firstInput;
       outputReported ||= firstOutput;
     };
+  }
+  calendar(year?: number, today = new Date()): UsageCalendarData {
+    if (!this.state().enabled) return { years: [], daily: [] };
+    const start = new Date(today);
+    const end = new Date(today);
+    if (year === undefined) start.setDate(start.getDate() - 364);
+    else {
+      start.setFullYear(year, 0, 1);
+      if (year < today.getFullYear()) end.setFullYear(year, 11, 31);
+    }
+    const lastDay = localDay(end);
+    const rows = this.store.all(`SELECT day, SUM(requests) AS requests, SUM(reported) AS reported,
+      SUM(input) AS input, SUM(output) AS output FROM usage_daily WHERE day BETWEEN ? AND ? GROUP BY day`, localDay(start), lastDay);
+    const byDate = new Map(rows.map(row => [row.day, row]));
+    const daily: UsageDay[] = [];
+    for (const day = start; localDay(day) <= lastDay; day.setDate(day.getDate() + 1)) {
+      const date = localDay(day);
+      const row = byDate.get(date);
+      daily.push(row ? { date, requests: row.requests, reportedRequests: row.reported, input: row.input, output: row.output, total: row.input + row.output }
+        : { date, ...empty() });
+    }
+    const years = this.store.all(`SELECT DISTINCT CAST(substr(day, 1, 4) AS INTEGER) AS year
+      FROM usage_daily WHERE day <= ? AND requests > 0 ORDER BY year DESC`, localDay(today)).map(row => row.year);
+    return { years, daily };
   }
   summary(days:number,today=new Date()):UsageSummary {
     const enabled=this.state().enabled;

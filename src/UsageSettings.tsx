@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, notify, clearMessageUsage } from './client';
+import { UsageCalendar } from './UsageCalendar';
 import { WindowPanel } from './WindowPanel';
 import { formatTokens, type UsageSummary, type UsageDay } from '../shared/usage';
 
@@ -23,9 +24,10 @@ export function UsageSettings() {
     catch(e){notify((e as Error).message);}finally{setBusy(false);}
   };
   return <div className="usage-settings">
-    <div className="usage-toolbar"><span>查看模型调用与 Token 用量</span><div className="usage-period" role="group" aria-label="统计时段">{([30,90,365] as const).map(value=><button type="button" key={value} aria-pressed={days===value} onClick={()=>setDays(value)}>{value===365?'最近一年':`最近 ${value} 天`}</button>)}</div></div>
     {error && <p role="alert" className="config-error">{error}</p>}
     {!data ? <p className="usage-empty">正在读取统计…</p> : !data.enabled ? <div className="usage-empty usage-disabled">用量统计已关闭</div> : <>
+      <UsageCalendar />
+      <div className="usage-toolbar"><h3>用量概览</h3><div className="usage-period" role="group" aria-label="统计时段">{([30,90,365] as const).map(value=><button type="button" key={value} aria-pressed={days===value} onClick={()=>setDays(value)}>{value===365?'最近一年':`最近 ${value} 天`}</button>)}</div></div>
       <div className="usage-overview">{[{label:'总 Token',value:formatTokens(data.totals.total)},{label:'输入 Token',value:formatTokens(data.totals.input)},{label:'输出 Token',value:formatTokens(data.totals.output)},{label:'请求次数',value:integer(data.totals.requests)}].map(item=><div className="usage-stat" key={item.label}><span>{item.label}</span><strong>{item.value}</strong></div>)}</div>
       <div className="usage-facts"><span>活跃 <strong>{data.activeDays}</strong> 天</span><span>日均 <strong>{formatTokens(data.totals.total / days)}</strong></span><span>高峰日 <strong>{data.peak?`${shortDate(data.peak.date)} · ${formatTokens(data.peak.total)}`:'—'}</strong></span><span>用量最高 <strong title={data.models[0]?.model}>{data.models[0]?.total?data.models[0].name:'—'}</strong></span></div>
       <section className="usage-section"><div className="usage-section-heading"><h3>每日用量</h3><div className="usage-period" role="group" aria-label="趋势指标"><button aria-pressed={metric==='tokens'} onClick={()=>setMetric('tokens')}>Token</button><button aria-pressed={metric==='requests'} onClick={()=>setMetric('requests')}>请求数</button></div></div>

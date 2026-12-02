@@ -91,7 +91,7 @@ API面向本机应用，不支持任意跨域访问。模型协议已在本机st
 
 `DELETE /api/messages/:id`删除整条消息及其版本分支，返回`{streamIds,parentStreamId}`；生成中的流拒绝删除，客户端清除已删流缓存并重新读取父流。`DELETE /api/slots/:id`的scope支持all／current／history，history保留当前版本。
 
-模型用量统计：GET /usage?days=30|90|365查询按日／模型聚合；PUT /usage {enabled}切换，关闭必须附confirmClear:true。生成流及联网循环内部读取服务商usage，不作为正文事件展示；详情见[17](17-model-usage.md)。
+模型用量统计：`GET /usage?days=30|90|365` 查询按日及模型聚合。`GET /usage/calendar?year=YYYY` 查询用量日历的逐日合计及可选年份，省略年份时查询最近 365 天。`PUT /usage` 提交 `{enabled}` 切换统计，关闭需附 `confirmClear:true`。生成流及联网循环内部读取服务商 usage，详情见[17](17-model-usage.md)。
 
 `POST /api/models/:id/copy`直接复制模型完整配置和服务端密钥，返回不含密钥的新模型；副本名称自动避重，不发起外部模型请求，固定模拟模型禁止复制。
 

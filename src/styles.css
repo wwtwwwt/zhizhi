@@ -619,11 +619,19 @@ html.native-mac-sidebar:has(.branch-dialog,.manage-dialog,.image-viewer) .topbar
 .message-usage{display:flex;justify-content:flex-end;margin-top:8px;font-size:10px;line-height:1.7;color:var(--neutral-4,#aaa);user-select:none}.message-usage-summary{position:relative;cursor:default;font-variant-numeric:tabular-nums;transition:color .15s}.message-usage-summary:hover,.message-usage-summary:focus-visible{color:var(--neutral-2,#666)}.message-usage-tooltip{display:none;position:absolute;right:0;bottom:calc(100% + 7px);width:210px;max-width:calc(100vw - 70px);padding:8px 10px;background:var(--reading-surface);color:var(--neutral-2,#666);border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 18px #00000012;text-align:left;z-index:65;pointer-events:none}.message-usage-tooltip>span{display:flex;justify-content:space-between;gap:15px}.message-usage-tooltip strong{font-weight:500}.message-usage-tooltip small{display:block;font-size:10px;color:var(--neutral-3,#888);margin-top:4px}.message-usage-summary:hover .message-usage-tooltip,.message-usage-summary:focus-visible .message-usage-tooltip{display:block}
 .message-usage-tooltip{pointer-events:auto}.message-usage-tooltip:after{content:"";position:absolute;top:100%;height:8px;left:0;right:0}.message-usage-summary:focus-within .message-usage-tooltip{display:block}.message-usage-summary.details-open .message-usage-tooltip{display:none}.message-usage-tooltip>.message-usage-requests{align-items:center;gap:8px;margin-top:5px}
 .message-usage-requests small{margin:0}
+.message-usage-tooltip>.message-usage-cache{align-items:baseline;padding-left:7px;color:var(--neutral-3,#888)}
+.message-usage-cache strong{white-space:nowrap}
 .message-usage-details{margin-left:auto;padding:2px 0;color:var(--neutral-2,#666);font-size:10px;white-space:nowrap}
 .message-usage-details:hover,.message-usage-details:focus-visible{color:var(--neutral-1,#333);text-decoration:underline}
-.request-details{flex:1;min-height:0;overflow:auto;padding:14px 18px;color:var(--neutral-2,#666);scrollbar-width:thin;scrollbar-color:var(--neutral-5,#bbb) transparent}
+.request-details{
+  --request-row-inset:8px;
+  --request-chevron-width:12px;
+  --request-row-indent:calc(var(--request-chevron-width) + var(--request-row-inset));
+  flex:1;min-height:0;overflow:auto;padding:14px 18px;color:var(--neutral-2,#666);
+  scrollbar-width:thin;scrollbar-color:var(--neutral-5,#bbb) transparent;
+}
 .request-empty,.request-estimate{font-size:11px;line-height:1.7;color:var(--neutral-3,#888);margin:8px 0}
-.request-breakdown{margin-bottom:16px}
+.request-breakdown{padding-bottom:16px}
 .request-token-totals{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:12px;line-height:1.6;color:var(--neutral-3,#888)}
 .request-token-totals strong{color:var(--neutral-1,#333);font-weight:550;margin-left:4px;font-variant-numeric:tabular-nums}
 .request-breakdown-bar{display:flex;gap:1px;height:10px;margin:9px 0;overflow:hidden;border-radius:4px;background:var(--neutral-6,#ddd)}
@@ -632,13 +640,32 @@ html.native-mac-sidebar:has(.branch-dialog,.manage-dialog,.image-viewer) .topbar
 .request-breakdown-legend li{display:flex;align-items:center;gap:5px}
 .request-breakdown-legend i{width:7px;height:7px;border-radius:2px}
 .request-breakdown-legend strong{font-weight:500;font-variant-numeric:tabular-nums}
-.request-fold{min-width:0;border-top:1px solid var(--line)}
-.request-fold>summary{cursor:pointer;font-size:12px;padding:9px 0;line-height:1.6;overflow-wrap:anywhere}
-.request-fold>summary>span{margin-left:3px}
-.request-fold>summary>small{font-size:10px;color:var(--neutral-3,#888);margin-left:10px;font-weight:400}
-.request-step>summary{font-weight:500;color:var(--neutral-1,#333)}
-.request-body{padding:0 0 6px 12px}
-.request-direction h3{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 10px;margin:4px 0 8px;font-size:12px;font-weight:550;color:var(--neutral-1,#333)}
-.request-direction+.request-direction{margin-top:14px}
-.request-direction h3 small{margin:0;font-size:10px;font-weight:400;color:var(--neutral-3,#888)}
-.request-details pre{margin:0 0 8px;padding:10px;border:1px solid var(--line);border-radius:5px;background:var(--reading-surface);color:var(--neutral-1,#333);font:11px/1.7 "SFMono-Regular",Consolas,monospace;white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;max-height:48vh;user-select:text}
+.request-fold{min-width:0}
+.request-fold>summary{
+  display:grid;grid-template-columns:var(--request-chevron-width) minmax(0,1fr) auto;
+  align-items:baseline;gap:var(--request-row-inset);list-style:none;cursor:pointer;
+  border-radius:4px;padding:5px var(--request-row-inset);font-size:12px;line-height:1.65;overflow-wrap:anywhere;
+}
+.request-fold>summary::-webkit-details-marker{display:none}
+.request-fold>summary::before{content:"";width:5px;height:5px;place-self:center;border:solid currentColor;border-width:0 1.4px 1.4px 0;transform:rotate(-45deg);color:var(--neutral-3,#888)}
+.request-fold[open]>summary::before{transform:rotate(45deg)}
+.request-fold>summary:hover{background:var(--neutral-7,#eee)}
+.request-fold>summary:focus-visible{outline:1px solid var(--neutral-4,#aaa);outline-offset:-1px}
+.request-fold>summary>small,.request-direction h3 small{font-size:11px;color:var(--neutral-3,#888);font-weight:400;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* Only the overview and individual requests use dividers. */
+.request-step{border-top:1px solid var(--line);padding:5px 0}
+.request-step>summary{padding-block:8px;font-size:13px;font-weight:550;color:var(--neutral-1,#333)}
+.request-body{padding:8px 0 13px var(--request-row-indent)}
+.request-direction h3{
+  display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:3px 12px;
+  margin:0 0 4px;padding-inline:var(--request-row-inset);font-size:12px;font-weight:550;color:var(--neutral-1,#333);
+}
+.request-direction+.request-direction{margin-top:18px}
+.request-direction>.request-estimate,.request-direction>.request-empty{margin-left:var(--request-row-inset)}
+.request-details pre{
+  margin:2px var(--request-row-inset) 6px calc(var(--request-row-inset) + var(--request-row-indent));
+  padding:10px;border-radius:5px;
+  background:color-mix(in srgb,var(--neutral-7,#eee) 65%,var(--reading-surface));
+  color:var(--neutral-1,#333);font:11px/1.7 "SFMono-Regular",Consolas,monospace;
+  white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;max-height:48vh;user-select:text;
+}

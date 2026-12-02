@@ -24,6 +24,10 @@ export function MessageTokenUsage({ usage, messageId }: { usage?: MessageUsage |
   const incomplete = !!usage && (usage.inputReportedRequests < usage.requests || usage.outputReportedRequests < usage.requests);
   const label = reported ? `${incomplete ? '已知 ' : ''}${formatMessageTokens(usage.total)} Token` : '— Token';
   const requests = usage?.requests || cachedRequests;
+  const cachedInput = usage?.cachedInput ?? 0;
+  const cacheRate = usage && cachedInput > 0 && cachedInput <= usage.input && usage.inputReportedRequests === usage.requests
+    ? (cachedInput / usage.input).toLocaleString('zh-CN', { style: 'percent' })
+    : '';
   const count = (value: number, reports: number) => reports ? `${value.toLocaleString()}${reports < requests ? '（部分）' : ''}` : '未返回';
   return <>
     <div className="message-usage" data-selection-ignore="true">
@@ -36,7 +40,9 @@ export function MessageTokenUsage({ usage, messageId }: { usage?: MessageUsage |
         <span id={id} role="tooltip" className="message-usage-tooltip">
           {usage ? <>
             <span>输入 <strong>{count(usage.input, usage.inputReportedRequests)}</strong></span>
-            {!!usage.cachedInput && <span>其中缓存命中 <strong>{usage.cachedInput.toLocaleString()} Token</strong></span>}
+            {cachedInput > 0 && <span className="message-usage-cache">
+              缓存命中 <strong>{cachedInput.toLocaleString()}{cacheRate && `（${cacheRate}）`}</strong>
+            </span>}
             <span>输出 <strong>{count(usage.output, usage.outputReportedRequests)}</strong></span>
           </> : <small>未记录到用量。仅显示服务商返回的数据，不做估算。</small>}
           {requests > 0 && <span className="message-usage-requests">

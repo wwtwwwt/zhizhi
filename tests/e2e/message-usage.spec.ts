@@ -23,7 +23,7 @@ test('message usage is opt-in, persists the preference and shows combined totals
     const main=page.locator('.workspace .message-usage-summary');await expect(main).toContainText('1,500 Token');
     await expect(main.getByRole('tooltip')).toBeHidden();await main.hover();
     await expect(main.getByRole('tooltip')).toBeVisible();await expect(main.getByRole('tooltip')).toContainText('输入 1,200');await expect(main.getByRole('tooltip')).toContainText('输出 300');await expect(main.getByRole('tooltip')).toContainText('3 次模型请求，含工具循环');
-    await expect(main.getByRole('tooltip')).toContainText('其中缓存命中 768 Token');
+    await expect(main.getByRole('tooltip').locator('.message-usage-cache')).toHaveText('缓存命中 768（64%）');
     const geometry=await main.evaluate(element=>{const usage=element.getBoundingClientRect(),body=element.closest('.message-content')!.getBoundingClientRect();return {right:Math.abs(usage.right-body.right),top:usage.top};});expect(geometry.right).toBeLessThan(2);
     await page.reload();await expect(main).toContainText('1,500 Token');
     await page.locator('.workspace mark').click();const dialog=page.getByRole('dialog',{name:'分支 1：合成',exact:true});

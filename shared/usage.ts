@@ -2,11 +2,11 @@ export type TokenUsage = { input: number | null; output: number | null; cachedIn
 export type UsageTotals = { requests: number; reportedRequests: number; input: number; output: number; total: number };
 export type MessageUsage = UsageTotals & { inputReportedRequests: number; outputReportedRequests: number; cachedInput?: number };
 export type UsageDay = UsageTotals & { date: string };
-export type UsageCalendarData = { years: number[]; daily: UsageDay[] };
+export type UsageMetric = 'tokens' | 'requests';
 export type UsageModel = UsageTotals & { id: string; name: string; model: string };
 export type UsageSummary = {
   enabled: boolean; days: number; totals: UsageTotals; daily: UsageDay[]; models: UsageModel[];
-  activeDays: number; peak: UsageDay | null;
+  activeDays: number; peak: UsageDay | null; years: number[];
 };
 export function formatTokens(value: number) {
   const unit = value >= 1e6 ? 'M' : 'K', divisor = value >= 1e6 ? 1e6 : 1e3;

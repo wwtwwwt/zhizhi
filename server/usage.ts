@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Store } from './store';
 import type { ModelConfig } from '../shared/models';
-import { localDay, type MessageUsage, type TokenUsage, type UsageCalendarData, type UsageDay, type UsageModel, type UsageSummary, type UsageTotals } from '../shared/usage';
+import { localDay, type MessageUsage, type TokenUsage, type UsageDay, type UsageModel, type UsageSummary, type UsageTotals } from '../shared/usage';
 
 export const usageSchema = `CREATE TABLE IF NOT EXISTS usage_daily(
   day TEXT NOT NULL, model_id TEXT NOT NULL, name TEXT NOT NULL, model TEXT NOT NULL,
@@ -71,40 +71,29 @@ export class UsageRegistry {
       outputReported ||= firstOutput;
     };
   }
-  calendar(year?: number, today = new Date()): UsageCalendarData {
-    if (!this.state().enabled) return { years: [], daily: [] };
+  summary(range: number | { year: number }, today = new Date()): UsageSummary {
+    const enabled = this.state().enabled;
     const start = new Date(today);
     const end = new Date(today);
-    if (year === undefined) start.setDate(start.getDate() - 364);
+    if (typeof range === 'number') start.setDate(start.getDate() - range + 1);
     else {
-      start.setFullYear(year, 0, 1);
-      if (year < today.getFullYear()) end.setFullYear(year, 11, 31);
+      start.setFullYear(range.year, 0, 1);
+      if (range.year < today.getFullYear()) end.setFullYear(range.year, 11, 31);
     }
     const lastDay = localDay(end);
-    const rows = this.store.all(`SELECT day, SUM(requests) AS requests, SUM(reported) AS reported,
-      SUM(input) AS input, SUM(output) AS output FROM usage_daily WHERE day BETWEEN ? AND ? GROUP BY day`, localDay(start), lastDay);
-    const byDate = new Map(rows.map(row => [row.day, row]));
     const daily: UsageDay[] = [];
-    for (const day = start; localDay(day) <= lastDay; day.setDate(day.getDate() + 1)) {
-      const date = localDay(day);
-      const row = byDate.get(date);
-      daily.push(row ? { date, requests: row.requests, reportedRequests: row.reported, input: row.input, output: row.output, total: row.input + row.output }
-        : { date, ...empty() });
+    for (const day = new Date(start); localDay(day) <= lastDay; day.setDate(day.getDate() + 1)) {
+      daily.push({ date: localDay(day), ...empty() });
     }
-    const years = this.store.all(`SELECT DISTINCT CAST(substr(day, 1, 4) AS INTEGER) AS year
-      FROM usage_daily WHERE day <= ? AND requests > 0 ORDER BY year DESC`, localDay(today)).map(row => row.year);
-    return { years, daily };
-  }
-  summary(days:number,today=new Date()):UsageSummary {
-    const enabled=this.state().enabled;
-    const daily:UsageDay[]=Array.from({length:days},(_,index)=>{const date=new Date(today);date.setDate(date.getDate()-days+index+1);return {...empty(),date:localDay(date)};});
     const dates=new Map(daily.map(day=>[day.date,day])),models=new Map<string,UsageModel>(),totals=empty();
-    for(const row of this.store.all('SELECT * FROM usage_daily WHERE day>=? AND day<=? ORDER BY day',daily[0].date,daily.at(-1)!.date)) {
+    for(const row of this.store.all('SELECT * FROM usage_daily WHERE day>=? AND day<=? ORDER BY day',localDay(start),lastDay)) {
       let model=models.get(row.model_id);
       if(!model){model={...empty(),id:row.model_id,name:row.name,model:row.model};models.set(row.model_id,model);}
       model.name=row.name;model.model=row.model;
       for(const value of [totals,dates.get(row.day)!,model]){value.requests+=row.requests;value.reportedRequests+=row.reported;value.input+=row.input;value.output+=row.output;value.total+=row.input+row.output;}
     }
-    return {enabled,days,totals,daily,models:[...models.values()].sort((a,b)=>b.total-a.total || b.requests-a.requests),activeDays:daily.filter(day=>day.requests>0).length,peak:daily.reduce<UsageDay|null>((peak,day)=>day.total>0&&(!peak || day.total>peak.total)?day:peak,null)};
+    const years = enabled ? this.store.all(`SELECT DISTINCT CAST(substr(day, 1, 4) AS INTEGER) AS year
+      FROM usage_daily WHERE day <= ? AND requests > 0 ORDER BY year DESC`, localDay(today)).map(row => row.year) : [];
+    return {enabled,days:daily.length,totals,daily,years,models:[...models.values()].sort((a,b)=>b.total-a.total || b.requests-a.requests),activeDays:daily.filter(day=>day.requests>0).length,peak:daily.reduce<UsageDay|null>((peak,day)=>day.total>0&&(!peak || day.total>peak.total)?day:peak,null)};
   }
 }

@@ -195,14 +195,13 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
   app.put('/api/memory/topics/:id', (req,res)=>{const input=memoryUpdateSchema.parse({...req.body,topicId:idParam(req)});res.json(store.memory.sourceAvailability(store.memory.update(input)));});
   app.delete('/api/memory/topics/:id', (req,res)=>{const input=z.object({expectedRevision:z.string().uuid(),entryIds:z.array(z.string().uuid()).optional()}).parse(req.body);res.json(store.memory.delete(idParam(req),input.expectedRevision,input.entryIds));});
   app.delete('/api/memory', (req,res)=>{z.object({confirm:z.literal('CLEAR_MEMORY')}).parse(req.body);store.memory.clear();res.json({ok:true});});
-  app.get('/api/usage', (req,res)=>{
-    const days=z.coerce.number().refine(value=>[30,90,365].includes(value)).parse(req.query.days || 30);
-    res.set('Cache-Control','no-store').json(store.usage.summary(days));
-  });
-  app.get('/api/usage/calendar', (req, res) => {
+  app.get('/api/usage', (req, res) => {
     const today = new Date();
     const year = z.coerce.number().int().min(1000).max(today.getFullYear()).optional().parse(req.query.year);
-    res.set('Cache-Control', 'no-store').json(store.usage.calendar(year, today));
+    const range = year === undefined
+      ? z.coerce.number().refine(value => [30, 90, 365].includes(value)).parse(req.query.days || 30)
+      : { year };
+    res.set('Cache-Control', 'no-store').json(store.usage.summary(range, today));
   });
   app.put('/api/usage', (req,res)=>{
     const data=z.object({enabled:z.boolean(),confirmClear:z.boolean().optional()}).parse(req.body);

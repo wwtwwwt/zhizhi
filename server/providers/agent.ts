@@ -13,8 +13,9 @@ import type { SearchProgress, SearchProvider } from '../../shared/search';
 import { createSearchTools } from '../web-search';
 import { renderPrompt } from '../prompts';
 import { AppError } from '../store';
+import type { RequestObserver } from '../request-traces';
 
-export async function* streamAgent(options: { onUsageStart?:UsageStart; model: ModelConfig; apiKey: string; searchKey?: string; webSearch?: boolean; memory?: {registry:MemoryRegistry;epoch:string;readonly:boolean;sources:MemorySource[]}; onMemoryProgress?:(value:MemoryProgress)=>void; searchProvider?: SearchProvider; messages: ChatMessage[]; signal: AbortSignal; onReasoning: (text: string) => void; onProgress: (value: SearchProgress) => void; searchEndpoint?: string }) {
+export async function* streamAgent(options: { onRequest?:RequestObserver; onUsageStart?:UsageStart; model: ModelConfig; apiKey: string; searchKey?: string; webSearch?: boolean; memory?: {registry:MemoryRegistry;epoch:string;readonly:boolean;sources:MemorySource[]}; onMemoryProgress?:(value:MemoryProgress)=>void; searchProvider?: SearchProvider; messages: ChatMessage[]; signal: AbortSignal; onReasoning: (text: string) => void; onProgress: (value: SearchProgress) => void; searchEndpoint?: string }) {
   const { model } = options;
   const api = model.apiType || 'chat', base = model.baseUrl.replace(/\/+$/, '');
   const signal = AbortSignal.any([options.signal, AbortSignal.timeout(180_000)]);
@@ -47,7 +48,7 @@ export async function* streamAgent(options: { onUsageStart?:UsageStart; model: M
       return value;
     });
     if (Buffer.byteLength(wire) > 16 * 1024 * 1024 || estimateText(estimate) + images * 1536 + budget.output > budget.limit) throw new AppError(400, 'CONTEXT_TOO_LARGE', '工具资料组装后超过模型上下文预算，请缩小查询范围');
-    return trackedRequest(api,options.onUsageStart,()=>fetch(input, { ...init, body: wire, redirect: 'error', signal: AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])]) }));
+    return trackedRequest(api,options.onUsageStart,()=>{options.onRequest?.(api,wire);return fetch(input, { ...init, body: wire, redirect: 'error', signal: AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])]) });});
   };
   const openai = createOpenAI({ apiKey: options.apiKey || 'local', baseURL: base, fetch: transport });
   const compatible = createOpenAICompatible({ name: 'compatible', apiKey: options.apiKey || 'local', baseURL: base, fetch: transport });

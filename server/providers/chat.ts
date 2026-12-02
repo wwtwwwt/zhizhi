@@ -5,8 +5,9 @@ import type { ModelConfig } from '../../shared/models';
 import { endpoint, authHeaders, requestBody, responseEvents, type ModelEvent } from './protocol';
 import type { ChatMessage } from '../../shared/types';
 import { AppError } from '../store';
+import type { RequestObserver } from '../request-traces';
 
-export async function* streamChat(options: { onUsageStart?: UsageStart; messages: ChatMessage[]; settings: { modelConfig: ModelConfig }; apiKey: string; internalToken?: string; fakeUrl: string; kind: string; depth: number; signal: AbortSignal; onReasoning?: (text: string) => void; onEvent?: (event: ModelEvent) => void }): AsyncGenerator<string> {
+export async function* streamChat(options: { onRequest?:RequestObserver; onUsageStart?: UsageStart; messages: ChatMessage[]; settings: { modelConfig: ModelConfig }; apiKey: string; internalToken?: string; fakeUrl: string; kind: string; depth: number; signal: AbortSignal; onReasoning?: (text: string) => void; onEvent?: (event: ModelEvent) => void }): AsyncGenerator<string> {
   const { signal } = options;
   const settings = options.settings.modelConfig;
   const api = settings.provider === 'fake' ? 'chat' : settings.apiType || 'chat';
@@ -18,7 +19,7 @@ export async function* streamChat(options: { onUsageStart?: UsageStart; messages
   try {
     const body = JSON.stringify({ ...requestBody({ ...settings, apiType: api }, options.messages), ...(api === 'chat' && settings.provider !== 'fake' && options.onUsageStart ? {stream_options:{include_usage:true}} : {}), ...(settings.provider === 'fake' ? { __fake: { kind: options.kind, depth: options.depth, delay: settings.fakeDelay } } : {}) });
     controller.signal.throwIfAborted();
-    const response = await trackedRequest(api,options.onUsageStart,()=>fetch(url, { method: 'POST', redirect: 'error', signal: controller.signal, headers: { 'Content-Type': 'application/json', ...(settings.provider === 'openai' ? authHeaders(api, options.apiKey, settings.authType) : options.internalToken ? { 'x-zhizhi-token':options.internalToken } : {}) }, body }));
+    const response = await trackedRequest(api,options.onUsageStart,()=>{options.onRequest?.(api,body);return fetch(url, { method: 'POST', redirect: 'error', signal: controller.signal, headers: { 'Content-Type': 'application/json', ...(settings.provider === 'openai' ? authHeaders(api, options.apiKey, settings.authType) : options.internalToken ? { 'x-zhizhi-token':options.internalToken } : {}) }, body });});
     if (!response.ok) {
       // Recognize only known parameter names; never surface a raw upstream body
       // which may echo credentials or full request contents.

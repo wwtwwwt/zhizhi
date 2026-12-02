@@ -101,4 +101,6 @@ API面向本机应用，不支持任意跨域访问。模型协议已在本机st
 
 主文档通过GET／PUT /api/memory/main维护，revision冲突处理与主题相同。memory_update的topicId="main"使用content更新完整Markdown；主题category和条目section不再是固定枚举。主正文完整常驻，只有子主题索引可按相关性省略。
 
-GET /api/streams/:id的每条message增加usage（无记录为null），提供所属generation的requests、reportedRequests、input、output、total、inputReportedRequests、outputReportedRequests。生成结束沿现有流刷新展示，无额外模型请求。PUT /api/settings支持showMessageTokens:boolean，默认false；只控制展示。关闭/api/usage统计同时清除generation中的用量元数据，已开始请求的旧回调受usage-state周期保护。
+GET /api/streams/:id的每条message增加usage（无记录为null），提供所属generation的requests、reportedRequests、input、output、total、inputReportedRequests、outputReportedRequests。生成结束沿现有流刷新展示，无额外模型请求。PUT /api/settings支持showMessageTokens:boolean，默认false；控制展示和原始请求缓存，数值采集仍由统计开关管理。关闭/api/usage统计同时清除generation中的用量元数据，已开始请求的旧回调受usage-state周期保护。
+
+GET /api/messages/:id/requests仅在用户点击用量明细「查看详情」时读取：返回generationId、requests（sequence/api/sentAt/bytes/raw）及缺失时的reason。原始字符串取自最终fetch请求体，包含SDK转换后的agent loop全部步骤；不含请求头，不用历史context_json重建。沿用本机鉴权及Origin检查、Cache-Control:no-store。需在该轮生成开始时同时开启showMessageTokens和用量统计才缓存；64轮／64MiB内存上限，重启、关闭显示或统计、全量清空后删除，删除对应消息同样清理。详情不落盘、不进入普通流返回或后续上下文，见17。

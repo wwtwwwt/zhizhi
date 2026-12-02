@@ -16,6 +16,7 @@ import { importDocument, convertPaper } from './documents';
 import fakePrompts from '../prompts/fake.json';
 import { fixture } from './providers/fake';
 import { ModelImportCache, type ImportCandidate } from './model-import';
+import { RequestTraceCache } from './request-traces';
 import { discoverModels, checkModel } from './model-connection';
 
 const requestId = z.string().uuid();
@@ -26,6 +27,7 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
   const updates = new UpdateChecker(store, options.releaseVersion);
   const active = new Map<string, AbortController>();
   const activeDrafts = new Map<string, () => string>();
+  const requestTraces=new RequestTraceCache();
   const modelImports = new ModelImportCache(options.readModelImports);
   const request = options.networkRequest || nodeNetwork(() => store.settings().proxyMode);
   app.use((_req, _res, next) => withNetwork(request, next));
@@ -37,6 +39,7 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
     next();
   });
   app.use(express.json({ limit: '20mb' }));
+  app.use('/api',(req,res,next)=>{if(req.method!=='GET')res.once('finish',()=>requestTraces.prune(id=>!!store.one('SELECT id FROM generations WHERE id=?',id)));next();});
   app.use('/api', (req, res, next) => {
     const origin = req.get('origin');
     if (origin) {
@@ -142,6 +145,11 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
   app.patch('/api/sessions/:id', (req, res) => { store.need('sessions', idParam(req)); const { title } = z.object({ title: z.string().trim().min(1).max(120) }).parse(req.body); store.run('UPDATE sessions SET title=? WHERE id=?', title, idParam(req)); res.json({ ok: true }); });
   app.delete('/api/sessions/:id', (req, res) => { const sid = idParam(req); store.need('sessions', sid); for (const g of store.all('SELECT g.id FROM generations g JOIN streams s ON s.id=g.stream_id WHERE s.session_id=?', sid)) active.get(g.id)?.abort(); store.tx(() => store.run('DELETE FROM sessions WHERE id=?', sid)); res.json({ ok: true }); });
   app.get('/api/streams/:id', (req, res) => res.json(store.stream(idParam(req))));
+  app.get('/api/messages/:id/requests',(req,res)=>{
+    const message=store.need('messages',idParam(req));
+    const requests=message.generation_id?requestTraces.get(message.generation_id):undefined;
+    res.set('Cache-Control','no-store').json({generationId:message.generation_id,requests:requests||[],...(!requests?.length?{reason:'此消息没有可用的原始请求。仅保留开启消息 Token 显示后、本次软件运行期间发送的请求；重启、关闭显示或统计、缓存达到上限后会清除。'}:{})});
+  });
   app.post('/api/streams/:id/messages', (req, res) => { const data = z.object({ text: z.string().trim().max(30_000), requestId, ...sendOptions }).parse(req.body); if (!data.text && !data.attachments.length) throw new AppError(400, 'INVALID_INPUT', '请输入问题或添加附件'); res.json(store.appendQuestion(idParam(req), data.text, data.requestId, data)); });
   app.post('/api/branches', (req, res) => { const d = z.object({ sourceNodeId: z.string().uuid(), start: z.number().int(), end: z.number().int(), selectedText: z.string().min(1), question: question.optional(), kind: z.enum(['question','note']).default('question'), requestId, ...sendOptions }).parse(req.body); if (d.kind === 'question' && !d.question && !d.attachments.length) throw new AppError(400, 'INVALID_INPUT', '请输入问题'); res.json(store.createBranch(d.sourceNodeId, d.start, d.end, d.selectedText, d.question || '', d.requestId, d.kind, d)); });
   app.delete('/api/branches/:id', (req,res) => {
@@ -164,7 +172,7 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
   app.delete('/api/storage', (req,res) => {
     z.object({confirm:z.literal('DELETE_ALL_DATA')}).parse(req.body);
     for(const controller of active.values()) controller.abort('deleted');
-    res.json(store.clearData());
+    const result=store.clearData();requestTraces.clear();res.json(result);
   });
   app.get('/api/folders', (_req,res) => res.json(store.folders()));
   app.post('/api/folders', (req,res) => { const d=z.object({ name:z.string().trim().min(1).max(80),parentId:z.string().nullable().optional() }).parse(req.body); res.json(store.saveFolder(null,d.name,d.parentId)); });
@@ -191,11 +199,11 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
   app.put('/api/usage', (req,res)=>{
     const data=z.object({enabled:z.boolean(),confirmClear:z.boolean().optional()}).parse(req.body);
     if(!data.enabled && !data.confirmClear)throw new AppError(400,'CONFIRM_CLEAR_USAGE','关闭统计将删除全部统计数据，请先确认');
-    res.set('Cache-Control','no-store').json(store.usage.setEnabled(data.enabled));
+    const result=store.usage.setEnabled(data.enabled);if(!data.enabled)requestTraces.clear();res.set('Cache-Control','no-store').json(result);
   });
   app.get('/api/settings', (_req, res) => res.json(store.settings()));
   app.put('/api/settings', async (req, res) => {
-    const data = z.object({ showMessageTokens:z.boolean().optional(), memoryEnabled:z.boolean().optional(), htmlPreview:z.boolean().optional(), readingNavigation:z.enum(['auto','always']).optional(), proxyMode:z.enum(['system','direct']).optional(), externalLinks:z.boolean().optional(), theme: z.enum(['light','dark','system']).optional(), stackDirection: z.enum(['up','left']).optional(), nickname:z.string().trim().min(1).max(40).optional(), fontSize:z.number().int().min(12).max(22).optional(), sendShortcut:z.enum(['enter','mod-enter']).optional(), confirmDeletion:z.boolean().optional(), autoScroll:z.boolean().optional(), showOutline:z.boolean().optional(), blurBackdrop:z.boolean().optional(), sidebarBlur:z.boolean().optional(), replySystem:z.string().max(32000).nullable().optional(), updateNotifications:z.boolean().optional(), fakeDelay: z.number().int().min(0).max(250).optional() }).parse(req.body); if (data.proxyMode) await options.onProxyChange?.(data.proxyMode); res.json(store.saveSettings({ ...store.settings(), ...data }));
+    const data = z.object({ showMessageTokens:z.boolean().optional(), memoryEnabled:z.boolean().optional(), htmlPreview:z.boolean().optional(), readingNavigation:z.enum(['auto','always']).optional(), proxyMode:z.enum(['system','direct']).optional(), externalLinks:z.boolean().optional(), theme: z.enum(['light','dark','system']).optional(), stackDirection: z.enum(['up','left']).optional(), nickname:z.string().trim().min(1).max(40).optional(), fontSize:z.number().int().min(12).max(22).optional(), sendShortcut:z.enum(['enter','mod-enter']).optional(), confirmDeletion:z.boolean().optional(), autoScroll:z.boolean().optional(), showOutline:z.boolean().optional(), blurBackdrop:z.boolean().optional(), sidebarBlur:z.boolean().optional(), replySystem:z.string().max(32000).nullable().optional(), updateNotifications:z.boolean().optional(), fakeDelay: z.number().int().min(0).max(250).optional() }).parse(req.body); if (data.proxyMode) await options.onProxyChange?.(data.proxyMode); const result=store.saveSettings({ ...store.settings(), ...data });if(data.showMessageTokens===false)requestTraces.clear();res.json(result);
   });
   app.post('/api/fake/v1/chat/completions', async (req, res) => {
     const d = z.object({ messages: z.array(z.object({ role: z.string(), content: z.union([z.string(), z.array(z.unknown())]) })), stream: z.literal(true), __fake: z.object({ kind: z.enum(['reply','branch','rewrite']), depth: z.number().int().min(0).max(500), delay: z.number().min(0).max(250), failure: z.enum(['error','disconnect']).optional() }) }).parse(req.body);
@@ -231,13 +239,14 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
       const messages = JSON.parse(g.context_json);
       const onReasoning = (text: string) => { reasoning += text; store.run('UPDATE generations SET reasoning_text=? WHERE id=?', reasoning, gid); if (g.target_message_id) store.run('UPDATE messages SET reasoning_text=? WHERE id=?', reasoning, g.target_message_id); send('reasoning', { text }); };
       const onUsageStart = () => store.usage.start(settings.modelConfig,gid);
+      const onRequest=store.settings().showMessageTokens&&store.usage.state().enabled?requestTraces.begin(gid):undefined;
       const memory = settings.memoryEnabled ? {registry:store.memory,epoch:settings.memoryEpoch,readonly:g.kind==='rewrite',sources:store.refs(g.stream_id).filter(ref=>ref.role==='user').flatMap<import('../shared/memory').MemorySource>(ref=>(ref.nodeIds||[]).map(nodeId=>{
         const node=store.need('content_nodes',nodeId),slot=store.need('block_slots',node.slot_id),message=store.need('messages',slot.message_id);
         return {nodeId,messageId:slot.message_id as string,excerpt:String(node.selection_text).slice(0,1200),label:String(message.document_name||'用户对话').slice(0,160),...(/^https?:\/\//.test(message.document_source||'')?{url:message.document_source as string}:{})};
       })).concat(store.refs(g.stream_id).filter(ref=>ref.role==='user' && ref.attachmentMessageId).map(ref=>({messageId:ref.attachmentMessageId!,excerpt:'本轮上下文中的用户附件',label:'用户附件'}))).slice(-12)} : undefined;
       const output = settings.webSearch === 'auto' || settings.memoryEnabled
-        ? streamAgent({ onUsageStart, model: settings.modelConfig, apiKey: store.models.key(settings.modelConfig.id), webSearch:settings.webSearch==='auto', memory, onMemoryProgress:progress=>send('memory-progress',progress), searchKey: settings.webSearch==='auto'?searchConfigForGeneration(settings.searchProvider).key:undefined, searchProvider: settings.searchProvider || 'deepseek', messages: store.hydrate(messages), signal: controller.signal, onReasoning, onProgress: progress => send('search-progress', progress), searchEndpoint: options.searchEndpoint })
-        : streamChat({ onUsageStart, messages: store.hydrate(messages), settings, apiKey: store.models.key(settings.modelConfig.id), internalToken: options.apiToken, onReasoning, fakeUrl: `http://${address}:${req.socket.localPort}/api/fake/v1/chat/completions`, kind: g.kind, depth, signal: controller.signal });
+        ? streamAgent({ onRequest, onUsageStart, model: settings.modelConfig, apiKey: store.models.key(settings.modelConfig.id), webSearch:settings.webSearch==='auto', memory, onMemoryProgress:progress=>send('memory-progress',progress), searchKey: settings.webSearch==='auto'?searchConfigForGeneration(settings.searchProvider).key:undefined, searchProvider: settings.searchProvider || 'deepseek', messages: store.hydrate(messages), signal: controller.signal, onReasoning, onProgress: progress => send('search-progress', progress), searchEndpoint: options.searchEndpoint })
+        : streamChat({ onRequest, onUsageStart, messages: store.hydrate(messages), settings, apiKey: store.models.key(settings.modelConfig.id), internalToken: options.apiToken, onReasoning, fakeUrl: `http://${address}:${req.socket.localPort}/api/fake/v1/chat/completions`, kind: g.kind, depth, signal: controller.signal });
       for await (const text of output) {
         if (controller.signal.aborted) break;
         draft += text; send('delta', { text });
@@ -250,7 +259,7 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
       const err = e instanceof AppError ? e : new AppError(502, 'UPSTREAM_ERROR', '生成未完成，请检查模型设置');
       store.end(gid, stopped ? (controller.signal.reason === 'stopped' ? 'stopped' : 'interrupted') : 'error', stopped ? 'INTERRUPTED' : err.code, draft);
       send('error', { code: controller.signal.reason === 'deleted' ? 'BRANCH_DELETED' : stopped ? 'INTERRUPTED' : err.code, message: stopped ? '生成已停止' : err.message });
-    } finally { active.delete(gid); activeDrafts.delete(gid); res.off('close', close); res.end(); }
+    } finally { active.delete(gid); activeDrafts.delete(gid);if(!store.one('SELECT id FROM generations WHERE id=?',gid))requestTraces.remove(gid);res.off('close', close); res.end(); }
   });
   app.use('/api', (_req, res) => res.status(404).json({ error: { code: 'NOT_FOUND', message: '接口不存在' } }));
   const dist = options.staticDir || resolve('dist');

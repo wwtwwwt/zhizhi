@@ -14,7 +14,17 @@
 
 消息计数复用`generations.settings_json.usage`保存少量运行时数值元数据，不新增表或列、不保留逐次请求日志，不进入`context_json`或后续模型上下文。字段包括requests、reportedRequests、input、output、total、inputReportedRequests及outputReportedRequests。GET流接口按`messages.generation_id`连接读取并返回`message.usage`，不向前端暴露模型配置快照。消息删除后其对应计数随generation删除，按日聚合仍保留。旧消息不回溯补算。
 
-关闭「显示消息 Token 用量」仅隐藏显示，已有计数保留；关闭用量统计则同时清除按日聚合和所有generation用量，撤销旧采集回调并清除当前页面缓存中的消息计数。再次开启统计后只记录新发出的请求。
+关闭「显示消息 Token 用量」隐藏显示，已有Token数值保留，原始请求内存缓存则清除；关闭用量统计会同时清除按日聚合、所有generation用量及原始请求缓存，撤销旧采集回调并清除当前页面缓存中的消息计数。再次开启统计后只记录新发出的请求。
+
+## 查看原始请求
+
+Token悬停明细中的「查看详情」打开共用WindowPanel。按实际发送次序显示每次模型请求（包括agent loop的所有步骤），再按系统提示、记忆资料、对话内容、工具调用、工具结果、推理协议、工具定义和请求参数分类折叠；无此类字段则不显示对应分类。保留messages／input的原始下标，分类只影响查看方式，不改写消息内容。Messages中同一消息混合文本与tool_use／tool_result时整体保留，避免丢失其中内容。支持展开完整原始JSON及一键复制原字符串；附件data URL、工具定义和结果也保留，折叠展开后才挂载对应正文，避免默认渲染大段JSON。
+
+请求体在server/providers/chat.ts的最终请求及agent.ts完成SDK转换、扩展参数和预算校验后捕获，与实际交给fetch的字符串相同。不捕获鉴权请求头、模型密钥配置或搜索服务HTTP请求，也不重新调用模型。仅同时开启消息Token显示和用量统计时，生成开始后才缓存该轮原始请求；已经创建但未发送的请求不记录。模拟模型可查看实际模拟请求体，用量仍保持不统计。
+
+server/request-traces.ts只使用当前服务端进程内存，最多64轮生成、合计64MiB原始请求体；超出时按最早创建顺序淘汰完整生成，不保留缺少步骤的半份详情。刷新页面可重读，重启软件即清除。关闭消息显示、关闭统计、全量清空均清除缓存，并令旧任务持有的写入回调失效；再次开启不恢复旧任务的详情缓存权限。删除消息／分支／会话会清理已不存在的generation缓存。Token数值持久化规则不变。详情端点无数据时说明原因，不用context_json重建近似请求冒充原始发送内容。
+
+`GET /api/messages/:id/requests`沿用本地API鉴权与Origin检查，返回generationId及requests数组（sequence、api、sentAt、bytes、raw），缺失时有reason。设置与正常流接口不批量传输请求体，用户点击详情时才读取，响应Cache-Control:no-store。原始请求不会写入数据库、磁盘日志、后续上下文或用量统计表；正文／记忆／网页资料可能包含用户发送的敏感文本，界面以纯文本展示，不执行其中的HTML或指令。
 
 仅统计真实模型生成请求（主对话、分支、结合追问重新回答及联网循环每一步）；模拟模式、模型列表、连通性测试与搜索服务调用不计入。每个真正发出的模型请求计一次，包括失败及停止；Token只记服务商实际返回值，缺失不估算。正常Chat请求申请流式usage；Responses与Messages解析官方usage，输入中缓存Token按供应商口径计入输入总量但不计算命中率。Agent循环每步独立累计，不重复合计整轮。
 
@@ -29,6 +39,7 @@
 - `server/usage.ts`：按日聚合、周期隔离及查询；开关／随机周期标记存既有settings的usage-state，默认开启。
 - `server/providers/usage.ts`：原流中读取usage，保留原始字节、取消信号和流式时序；不拆出后台副本、不保留模型内容。
 - `src/UsageSettings.tsx`：侧栏新tab、时段筛选、概览、灰阶输入／输出柱状趋势和模型表。30天按日、90天按3天、一年按7天汇总图表；总计和排行始终按所选完整范围。日均按选定日历天数计算。
+- `src/RequestDetails.tsx`、`shared/request-details.ts`：实际请求按协议分类折叠，完整JSON查看／复制；`server/request-traces.ts`只缓存当前运行中的原始请求体。
 
 关闭入口位于页面底部浅色小字，与「数据仅保存在本机，不上传统计信息」放在一起。关闭确认强制显示，与普通删除二次确认开关无关。重新开启无需确认，开始新统计周期。页面打开时每15秒及窗口重新聚焦刷新，离开时清理请求及定时器。
 

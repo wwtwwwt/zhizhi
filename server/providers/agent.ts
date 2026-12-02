@@ -48,7 +48,7 @@ export async function* streamAgent(options: { onRequest?:RequestObserver; onUsag
       return value;
     });
     if (Buffer.byteLength(wire) > 16 * 1024 * 1024 || estimateText(estimate) + images * 1536 + budget.output > budget.limit) throw new AppError(400, 'CONTEXT_TOO_LARGE', '工具资料组装后超过模型上下文预算，请缩小查询范围');
-    return trackedRequest(api,options.onUsageStart,()=>{options.onRequest?.(api,wire);return fetch(input, { ...init, body: wire, redirect: 'error', signal: AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])]) });});
+    return trackedRequest(api,options.onUsageStart,()=>fetch(input, { ...init, body: wire, redirect: 'error', signal: AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])]) }),options.onRequest && {observe:options.onRequest,raw:wire});
   };
   const openai = createOpenAI({ apiKey: options.apiKey || 'local', baseURL: base, fetch: transport });
   const compatible = createOpenAICompatible({ name: 'compatible', apiKey: options.apiKey || 'local', baseURL: base, fetch: transport });

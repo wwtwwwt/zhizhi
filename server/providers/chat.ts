@@ -19,7 +19,7 @@ export async function* streamChat(options: { onRequest?:RequestObserver; onUsage
   try {
     const body = JSON.stringify({ ...requestBody({ ...settings, apiType: api }, options.messages), ...(api === 'chat' && settings.provider !== 'fake' && options.onUsageStart ? {stream_options:{include_usage:true}} : {}), ...(settings.provider === 'fake' ? { __fake: { kind: options.kind, depth: options.depth, delay: settings.fakeDelay } } : {}) });
     controller.signal.throwIfAborted();
-    const response = await trackedRequest(api,options.onUsageStart,()=>{options.onRequest?.(api,body);return fetch(url, { method: 'POST', redirect: 'error', signal: controller.signal, headers: { 'Content-Type': 'application/json', ...(settings.provider === 'openai' ? authHeaders(api, options.apiKey, settings.authType) : options.internalToken ? { 'x-zhizhi-token':options.internalToken } : {}) }, body });});
+    const response = await trackedRequest(api,options.onUsageStart,()=>fetch(url, { method: 'POST', redirect: 'error', signal: controller.signal, headers: { 'Content-Type': 'application/json', ...(settings.provider === 'openai' ? authHeaders(api, options.apiKey, settings.authType) : options.internalToken ? { 'x-zhizhi-token':options.internalToken } : {}) }, body }),options.onRequest && {observe:options.onRequest,raw:body});
     if (!response.ok) {
       // Recognize only known parameter names; never surface a raw upstream body
       // which may echo credentials or full request contents.

@@ -68,10 +68,10 @@ test('message totals survive restart, isolate branches and partial reports, and 
  }finally{store.db.close();rmSync(env.store.dir,{recursive:true,force:true});}
 });
 for(const memoryEnabled of [false,true])test(`real generation requests count usage with memory=${memoryEnabled}, checks are excluded and disabling requires confirmation`,async()=>{
- const {store,close}=setup();let calls=0,fail=false;const rawBodies:string[]=[];
+ const {store,close}=setup();let calls=0,fail=false;
  store.saveSettings({...store.settings(),memoryEnabled,showMessageTokens:true});
  const server=createServer(createApp(store,{networkRequest:async(_input,init)=>{
-  calls++;rawBodies.push(String(init?.body));const body=JSON.parse(String(init?.body));
+  calls++;const body=JSON.parse(String(init?.body));
   if(fail)return new Response('',{status:503});
   const usage=body.stream_options?.include_usage ? 'data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20}}\n\n' : '';
   return new Response('data: {"choices":[{"delta":{"content":"回答"}}]}\n\n'+usage+'data: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}});
@@ -87,7 +87,12 @@ for(const memoryEnabled of [false,true])test(`real generation requests count usa
   const stream=await(await send(`/streams/${session.root_stream_id}`)).json();
   expect(stream.messages.find((message:any)=>message.id===generation.messageId).usage).toEqual({requests:1,input:100,output:20,total:120,reportedRequests:1,inputReportedRequests:1,outputReportedRequests:1});
   const detailsResponse=await send(`/messages/${generation.messageId}/requests`);expect(detailsResponse.headers.get('cache-control')).toBe('no-store');
-  const details=await detailsResponse.json();expect(details.requests).toHaveLength(1);expect(details.requests[0].raw).toBe(rawBodies[0]);expect(JSON.stringify(details)).not.toContain('synthetic-key');expect(JSON.stringify(stream)).not.toContain(rawBodies[0]);
+  const details=await detailsResponse.json();expect(details.requests).toHaveLength(1);
+  expect(details.requests[0]).toMatchObject({usage:{input:100,output:20},output:[{id:'answer',items:[{value:'回答'}]}]});
+  expect(JSON.stringify(details.requests[0].input)).toContain('问题');
+  expect(details.requests[0]).not.toHaveProperty('raw');
+  expect(JSON.stringify(details)).not.toContain('synthetic-key');
+  expect((await(await send(`/messages/${generation.messageId}/requests/status`)).json()).requestCount).toBe(1);
   expect(JSON.stringify(store.need('generations',generation.generationId))).not.toContain('raw');
   fail=true;await run();expect(store.usage.summary(30).totals.requests).toBe(2);expect(calls).toBe(2);
   fail=false;expect((await send('/models/check','POST',{baseUrl:model.baseUrl,apiType:'chat',apiKey:'synthetic-key',model:model.model})).status).toBe(200);expect(store.usage.summary(30).totals.requests).toBe(2);

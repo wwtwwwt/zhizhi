@@ -145,10 +145,13 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
   app.patch('/api/sessions/:id', (req, res) => { store.need('sessions', idParam(req)); const { title } = z.object({ title: z.string().trim().min(1).max(120) }).parse(req.body); store.run('UPDATE sessions SET title=? WHERE id=?', title, idParam(req)); res.json({ ok: true }); });
   app.delete('/api/sessions/:id', (req, res) => { const sid = idParam(req); store.need('sessions', sid); for (const g of store.all('SELECT g.id FROM generations g JOIN streams s ON s.id=g.stream_id WHERE s.session_id=?', sid)) active.get(g.id)?.abort(); store.tx(() => store.run('DELETE FROM sessions WHERE id=?', sid)); res.json({ ok: true }); });
   app.get('/api/streams/:id', (req, res) => res.json(store.stream(idParam(req))));
-  app.get('/api/messages/:id/requests',(req,res)=>{
-    const message=store.need('messages',idParam(req));
-    const requests=message.generation_id?requestTraces.get(message.generation_id):undefined;
-    res.set('Cache-Control','no-store').json({generationId:message.generation_id,requests:requests||[],...(!requests?.length?{reason:'此消息没有可用的原始请求。仅保留开启消息 Token 显示后、本次软件运行期间发送的请求；重启、关闭显示或统计、缓存达到上限后会清除。'}:{})});
+  app.get('/api/messages/:id/requests/status', (req, res) => {
+    const { generation_id: id } = store.need('messages', idParam(req));
+    res.set('Cache-Control', 'no-store').json({ requestCount: id ? requestTraces.count(id) : 0 });
+  });
+  app.get('/api/messages/:id/requests', (req, res) => {
+    const { generation_id: id } = store.need('messages', idParam(req));
+    res.set('Cache-Control', 'no-store').json({ requests: id ? requestTraces.get(id) : [] });
   });
   app.post('/api/streams/:id/messages', (req, res) => { const data = z.object({ text: z.string().trim().max(30_000), requestId, ...sendOptions }).parse(req.body); if (!data.text && !data.attachments.length) throw new AppError(400, 'INVALID_INPUT', '请输入问题或添加附件'); res.json(store.appendQuestion(idParam(req), data.text, data.requestId, data)); });
   app.post('/api/branches', (req, res) => { const d = z.object({ sourceNodeId: z.string().uuid(), start: z.number().int(), end: z.number().int(), selectedText: z.string().min(1), question: question.optional(), kind: z.enum(['question','note']).default('question'), requestId, ...sendOptions }).parse(req.body); if (d.kind === 'question' && !d.question && !d.attachments.length) throw new AppError(400, 'INVALID_INPUT', '请输入问题'); res.json(store.createBranch(d.sourceNodeId, d.start, d.end, d.selectedText, d.question || '', d.requestId, d.kind, d)); });
@@ -239,7 +242,8 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
       const messages = JSON.parse(g.context_json);
       const onReasoning = (text: string) => { reasoning += text; store.run('UPDATE generations SET reasoning_text=? WHERE id=?', reasoning, gid); if (g.target_message_id) store.run('UPDATE messages SET reasoning_text=? WHERE id=?', reasoning, g.target_message_id); send('reasoning', { text }); };
       const onUsageStart = () => store.usage.start(settings.modelConfig,gid);
-      const onRequest=store.settings().showMessageTokens&&store.usage.state().enabled?requestTraces.begin(gid):undefined;
+      const captureRequest = g.target_message_id && store.settings().showMessageTokens && store.usage.state().enabled;
+      const onRequest = captureRequest ? requestTraces.begin(gid) : undefined;
       const memory = settings.memoryEnabled ? {registry:store.memory,epoch:settings.memoryEpoch,readonly:g.kind==='rewrite',sources:store.refs(g.stream_id).filter(ref=>ref.role==='user').flatMap<import('../shared/memory').MemorySource>(ref=>(ref.nodeIds||[]).map(nodeId=>{
         const node=store.need('content_nodes',nodeId),slot=store.need('block_slots',node.slot_id),message=store.need('messages',slot.message_id);
         return {nodeId,messageId:slot.message_id as string,excerpt:String(node.selection_text).slice(0,1200),label:String(message.document_name||'用户对话').slice(0,160),...(/^https?:\/\//.test(message.document_source||'')?{url:message.document_source as string}:{})};

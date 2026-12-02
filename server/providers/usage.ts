@@ -1,4 +1,5 @@
 import type { ApiType } from '../../shared/models';
+import type { RequestObserver } from '../request-traces';
 import type { TokenUsage } from '../../shared/usage';
 export type UsageStart = () => ((usage:TokenUsage)=>void) | undefined;
 const count=(value:unknown):number|null=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0?value:null;
@@ -11,13 +12,26 @@ export function readUsage(api:ApiType,item:any):TokenUsage|null {
   return input===null&&output===null?null:{input,output};
 }
 // Observe the existing stream as it is consumed. No tee, background reader,
-// retained model content or second request is needed.
-export async function trackedRequest(api:ApiType,start:UsageStart|undefined,request:()=>Promise<Response>) {
+// second request or copy of the streaming transport is needed.
+export async function trackedRequest(api:ApiType,start:UsageStart|undefined,request:()=>Promise<Response>,trace?:{observe:RequestObserver;raw:string}) {
   const record=start?.();
+  const observe=trace?.observe(api,trace.raw);
   const response=await request();
-  if(!record || !response.body || !response.headers.get('content-type')?.includes('text/event-stream'))return response;
+  if((!record && !observe) || !response.body || !response.headers.get('content-type')?.includes('text/event-stream'))return response;
   const decoder=new TextDecoder();let buffer='',data:string[]=[];
-  const inspect=()=>{if(data.length){try{const event=data.join('\n');if(event.includes('"usage"')){const usage=readUsage(api,JSON.parse(event));if(usage)record(usage);}}catch{/* malformed protocol is handled by the model transport */}data=[];}};
+  const inspect = () => {
+    if (!data.length) return;
+    const event = data.join('\n');
+    data = [];
+    if (!observe && !event.includes('"usage"')) return;
+    if (event === '[DONE]') return;
+    try {
+      const item = JSON.parse(event);
+      const usage = readUsage(api, item);
+      if (usage) record?.(usage);
+      observe?.(item, usage);
+    } catch { /* Malformed protocol is handled by the model transport. */ }
+  };
   const consume=(text:string)=>{
     buffer+=text;let pos:number;
     while((pos=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,pos).replace(/\r$/,'');buffer=buffer.slice(pos+1);if(!line)inspect();else if(line.startsWith('data:'))data.push(line.slice(5).replace(/^ /,''));}

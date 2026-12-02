@@ -1,28 +1,71 @@
 import { expect, test } from 'vitest';
 import { RequestTraceCache } from '../server/request-traces';
-import { requestGroups } from '../shared/request-details';
+import { requestGroups, tokenBreakdown, type ModelExchange } from '../shared/request-details';
 
-test('request cache preserves exact bodies and drops whole generations at capacity without refilling evicted or cleared traces',()=>{
-  const cache=new RequestTraceCache(100,2),a=cache.begin('a');
-  const raw='{ "model": "stub", "messages": [] }';a('chat',raw);
-  expect(cache.get('a')?.[0]).toMatchObject({sequence:1,api:'chat',raw,bytes:Buffer.byteLength(raw)});
-  cache.begin('b')('responses','{}');cache.begin('c')('messages','{}');
-  expect(cache.get('a')).toBeUndefined();a('chat','{}');expect(cache.get('a')).toBeUndefined();
-  const current=cache.begin('d');current('chat','x'.repeat(101));expect(cache.get('d')).toBeUndefined();current('chat','{}');expect(cache.get('d')).toBeUndefined();
-  const old=cache.begin('old');old('chat','{}');cache.clear();old('chat','{}');expect(cache.get('old')).toBeUndefined();
-  cache.begin('kept')('chat','{}');cache.begin('deleted')('chat','{}');cache.prune(id=>id==='kept');expect(cache.get('kept')).toHaveLength(1);expect(cache.get('deleted')).toBeUndefined();
+test('cache keeps the ten latest messages, evicts all their steps together and revokes old observers', () => {
+  const cache = new RequestTraceCache();
+  const first = cache.begin('first');
+  const raw = JSON.stringify({ model: 'stub', messages: [{ role: 'user', content: '问题' }] });
+  const observe = first('chat', raw)!;
+  observe({ choices: [{ delta: { content: '已收到' } }] }, { input: 120, output: 0 });
+  observe({ choices: [{ delta: { content: '回答' } }] }, { input: null, output: 5 });
+  first('chat', raw);
+  expect(cache.get('first')).toMatchObject([
+    { sequence: 1, api: 'chat', usage: { input: 120, output: 5 }, output: [{ id: 'answer', items: [{ value: '已收到回答' }] }] },
+    { sequence: 2 },
+  ]);
+  for (let index = 0; index < 9; index++) cache.begin(String(index))('messages', '{}');
+  expect(cache.count('first')).toBe(2);
+  cache.begin('unstarted');
+  expect(cache.count('first')).toBe(2);
+  cache.begin('newest')('responses', '{}');
+  expect(cache.count('first')).toBe(0);
+  first('chat', raw);
+  expect(cache.count('first')).toBe(0);
+  cache.clear();
+  observe({}, { input: 1, output: 1 });
+  expect(cache.count('first')).toBe(0);
+  expect(cache.count('newest')).toBe(0);
 });
-test('Chat categories retain complete mixed message objects and original positions, including images and tool definitions',()=>{
-  const body={model:'stub',messages:[{role:'system',content:'自定义系统提示词'},{role:'user',content:'<memory>常驻记忆</memory>'},{role:'user',content:[{type:'text',text:'问题'},{type:'image_url',image_url:{url:'data:image/png;base64,aGVsbG8='}}]},{role:'assistant',content:'先查资料',tool_calls:[{id:'call',function:{name:'web_search',arguments:'{"query":"资料"}'}}]},{role:'tool',tool_call_id:'call',content:'原始工具结果'}],tools:[{type:'function',function:{name:'web_search'}}],stream:true,temperature:0.2};
-  const groups=requestGroups(body),find=(id:string)=>groups.find(group=>group.id===id)!;
-  expect(find('system').items[0].value).toBe(body.messages[0]);expect(find('memory').items[0].value).toBe(body.messages[1]);expect(find('conversation').items[0]).toEqual({label:'messages[2] · user',value:body.messages[2]});
-  expect(find('calls').items[0].value).toBe(body.messages[3]);expect(find('results').items[0].value).toBe(body.messages[4]);expect(find('tools').items[0].value).toBe(body.tools);
-  expect(find('parameters').items.map(item=>item.label)).toEqual(['model','stream','temperature']);
-  expect(groups.flatMap(group=>group.items).length).toBe(9);
+
+test('input shares count mixed text and tool content separately and exclude data URLs, opaque signatures and transport parameters', () => {
+  const body = {
+    model: 'stub',
+    system: [{ type: 'text', text: '规则' }],
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: '<memory>\n偏好\n</memory>' }] },
+      { role: 'user', content: [{ type: 'text', text: '问题🌱' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,aGVsbG8=' } }] },
+      { role: 'assistant', content: [{ type: 'thinking', thinking: '想法', signature: 'opaque'.repeat(200) }, { type: 'tool_use', id: 'call', name: 'search', input: { q: '词' } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call', content: '结果' }, { type: 'text', text: '补充' }] },
+    ],
+    tools: [{ name: 'search', input_schema: { properties: { q: { type: 'string' } } } }],
+  };
+  const groups = requestGroups(body);
+  const get = (id: string) => groups.find(group => group.id === id)!;
+  expect(get('system').characters).toBe(2);
+  expect(get('memory').characters).toBeGreaterThan(0);
+  expect(get('conversation').characters).toBe(5);
+  expect(get('results').characters).toBe(2);
+  expect(get('reasoning').characters).toBe(2);
+  expect(get('media').characters).toBe(0);
+  expect(get('parameters').characters).toBe(0);
+  expect(get('tools').characters).toBeGreaterThan(get('calls').characters);
 });
-test('Responses and Messages group native system, function and tool result fields without dropping signatures or other fields',()=>{
-  const responses={instructions:'系统规则',input:[{role:'user',content:[{type:'input_text',text:'<memory>记忆资料</memory>'}]},{type:'reasoning',encrypted_content:'opaque-signature'},{type:'function_call',name:'memory_read',arguments:'{}',call_id:'call'},{type:'function_call_output',call_id:'call',output:'资料'},{role:'assistant',content:[{type:'output_text',text:'回答'}]}],tools:[],reasoning:{effort:'low'},store:false};
-  const groups=requestGroups(responses);expect(groups.find(group=>group.id==='system')?.items[0].label).toBe('instructions');expect(groups.find(group=>group.id==='memory')?.items[0].value).toEqual(responses.input[0]);expect(groups.find(group=>group.id==='reasoning')?.items[0].value).toEqual(responses.input[1]);expect(groups.find(group=>group.id==='calls')?.items[0].value).toEqual(responses.input[2]);expect(groups.find(group=>group.id==='results')?.items[0].value).toEqual(responses.input[3]);
-  const messages={system:[{type:'text',text:'系统规则'}],messages:[{role:'assistant',content:[{type:'thinking',thinking:'摘要',signature:'opaque'},{type:'tool_use',id:'call',name:'memory_read',input:{}}]},{role:'user',content:[{type:'tool_result',tool_use_id:'call',content:'资料'},{type:'text',text:'补充'}]}],max_tokens:100};
-  expect(requestGroups(messages).find(group=>group.id==='calls')?.items[0].value).toEqual(messages.messages[0]);expect(requestGroups(messages).find(group=>group.id==='results')?.items[0].value).toEqual(messages.messages[1]);
+
+test('combined bar weights steps by reported token counts before allocating characters within each direction', () => {
+  const request = (sequence: number, input: string, counts: ModelExchange['usage']): ModelExchange => ({
+    sequence, api: 'chat', usage: counts,
+    input: requestGroups(sequence === 1 ? { system: input } : { input }),
+    output: [{ id: 'answer', label: '回答正文', items: [], characters: 5 }],
+  });
+  const exchanges = [request(1, 'a', { input: 90, output: 5 }), request(2, 'b'.repeat(100), { input: 10, output: 5 })];
+  const result = tokenBreakdown(exchanges);
+  expect(result.segments.map(segment => [segment.id, segment.weight])).toEqual([['input-system', 90], ['input-conversation', 10], ['output-answer', 10]]);
+  expect(result.total).toBe(110);
+  exchanges[1].reasoningTokens = 3;
+  expect(tokenBreakdown(exchanges).segments.map(segment => [segment.id, segment.weight])).toEqual([
+    ['input-system', 90], ['input-conversation', 10], ['output-reasoning', 3], ['output-answer', 7],
+  ]);
+  exchanges[1].usage.output = null;
+  expect(tokenBreakdown(exchanges)).toMatchObject({ allReported: false, total: 111 });
 });

@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {Store} from '../server/store';
+import {RequestTraceCache} from '../server/request-traces';
 import {streamAgent} from '../server/providers/agent';
 import {createApp} from '../server/app';
 import {readSSE} from '../shared/sse';
@@ -40,8 +41,9 @@ for(const api of ['chat','responses','messages'] as ApiType[])for(const webSearc
  });
  const base=await listen(server),model:ModelConfig={id:'memory',provider:'openai',model:'stub',name:'stub',baseUrl:base+'/v1',apiType:api,supportsImages:false,parameters:[{key:'context_length',value:128000,enabled:true},{key:'max_tokens',value:1000,enabled:true}]};
  const configured=store.models.save({...model,id:undefined,apiKey:'synthetic-key'}),session=store.createSession(),generation=store.appendQuestion(session.root_stream_id,'合成问题',randomUUID(),{modelId:configured.id});
+ const cache=new RequestTraceCache(), observe=cache.begin(generation.generationId);
  try{
-  let answer='';for await(const text of streamAgent({onRequest:(api,raw)=>captured.push({api,raw}),onUsageStart:()=>store.usage.start(configured,generation.generationId),model:configured,webSearch,apiKey:'synthetic-key',searchKey:'search-key',messages:[{role:'system',content:'自定义系统提示词'},{role:'user',content:'先举例，再结合代码解释 SCIP；查一份资料'}],signal:new AbortController().signal,onReasoning:()=>{},onProgress:()=>{},onMemoryProgress:value=>progress.push(value),memory:{registry:store.memory,epoch:store.memory.epoch(),readonly:false,sources:[{messageId:randomUUID(),excerpt:'再结合代码解释 SCIP'}]},searchEndpoint:base+'/tools'}))answer+=text;
+  let answer='';for await(const text of streamAgent({onRequest:(api,raw)=>{captured.push({api,raw});return observe(api,raw);},onUsageStart:()=>store.usage.start(configured,generation.generationId),model:configured,webSearch,apiKey:'synthetic-key',searchKey:'search-key',messages:[{role:'system',content:'自定义系统提示词'},{role:'user',content:'先举例，再结合代码解释 SCIP；查一份资料'}],signal:new AbortController().signal,onReasoning:()=>{},onProgress:()=>{},onMemoryProgress:value=>progress.push(value),memory:{registry:store.memory,epoch:store.memory.epoch(),readonly:false,sources:[{messageId:randomUUID(),excerpt:'再结合代码解释 SCIP'}]},searchEndpoint:base+'/tools'}))answer+=text;
   expect(answer).toContain('结合记忆回答');if(webSearch)expect(answer).toContain('https://example.com/fact');else expect(answer).not.toContain('参考来源');expect(bodies).toHaveLength(webSearch?6:5);
   expect(JSON.stringify(bodies[0])).toContain('自定义系统提示词');expect(JSON.stringify(bodies[0])).toContain('memory_search');expect(JSON.stringify(bodies[0])).toContain(saved.summary);
   for(const body of bodies){expect(JSON.stringify(body)).toContain('每轮先举例再解释。');expect(JSON.stringify(body)).toContain(main.revision);}
@@ -49,6 +51,12 @@ for(const api of ['chat','responses','messages'] as ApiType[])for(const webSearc
   expect(store.memory.read(saved.id).category).toBe('求解器原理');expect(store.memory.read(saved.id).entries[0].text).toBe('用 SCIP 代码核对变量状态和 LP 列的关系');
   expect(store.memory.readMain().content).toBe('## 表达偏好\n每轮先举例，再结合代码解释。');expect(JSON.stringify(bodies.at(-1))).toContain('每轮先举例，再结合代码解释。');
   expect(store.stream(session.root_stream_id).messages[1].usage).toEqual({requests:bodies.length,reportedRequests:bodies.length,input:10*bodies.length,output:5*bodies.length,total:15*bodies.length,inputReportedRequests:bodies.length,outputReportedRequests:bodies.length});
+  const details=cache.get(generation.generationId);
+  expect(details).toHaveLength(bodies.length);
+  expect(details[0].output.find(group=>group.id==='calls')?.items[0].value).toEqual({name:'memory_search',arguments:'{"query":"SCIP","offset":0}'});
+  expect(details.at(-1)?.output.find(group=>group.id==='answer')?.items.map(part=>part.value)).toEqual(['结合记忆回答']);
+  expect(details.at(-1)?.usage).toEqual({input:10,output:5});
+  expect(JSON.stringify(details.at(-1)?.output)).not.toContain('参考来源');
   expect(captured.map(item=>item.raw)).toEqual(wireBodies);expect(captured.every(item=>item.api===api)).toBe(true);expect(JSON.stringify(captured)).not.toContain('synthetic-key');expect(JSON.stringify(captured)).not.toContain('search-key');
  }finally{await close(server);store.db.close();rmSync(dir,{recursive:true,force:true});}
 });

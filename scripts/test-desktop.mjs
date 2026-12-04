@@ -94,7 +94,18 @@ try{
   const branch=page.locator('.branch-dialog.top-layer');
   await expect(branch).toHaveClass(/entered/);
   expect(await branch.evaluate(element=>getComputedStyle(element).getPropertyValue('-webkit-app-region'))).toBe('no-drag');
-  if(process.platform==='darwin')expect(await page.locator('.topbar').evaluate(element=>getComputedStyle(element).getPropertyValue('-webkit-app-region'))).toBe('no-drag');
+  if(process.platform==='darwin'){
+    expect(await page.locator('.topbar').evaluate(element=>getComputedStyle(element).getPropertyValue('-webkit-app-region'))).toBe('no-drag');
+    const drag=await page.locator('.branch-outside-dismiss').evaluate(element=>{
+      const style=getComputedStyle(element,'::before');
+      return {region:style.getPropertyValue('-webkit-app-region'),height:parseFloat(style.height),left:parseFloat(style.left)};
+    });
+    const panel=await branch.boundingBox();
+    expect(drag.region).toBe('drag');
+    expect(drag.height).toBeGreaterThan(0);
+    expect(drag.height).toBeLessThan(panel.y);
+    expect(drag.left).toBe(96);
+  }
   const viewport=branch.locator('.conversation-scroll');
   expect(await viewport.evaluate(element=>getComputedStyle(element.parentElement).maskImage)).toContain('calc(100% - 4px)');
   expect(await viewport.evaluate(element=>getComputedStyle(element.parentElement).clipPath)).toBe('inset(0px 0px 1px)');

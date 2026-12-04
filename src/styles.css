@@ -644,6 +644,11 @@ html.native-sidebar-blur[data-theme] .sidebar{background:var(--material-surface)
 /* Native draggable areas otherwise remain active over HTML dialogs on macOS. */
 .branch-dialog,.manage-dialog,.branch-dialog button{-webkit-app-region:no-drag}
 html.native-mac-sidebar:has(.branch-dialog,.manage-dialog,.image-viewer) .topbar,html.native-mac-sidebar:has(.branch-dialog,.manage-dialog,.image-viewer) .sidebar-brand,html.native-mac-sidebar:has(.branch-dialog,.manage-dialog,.image-viewer) .sidebar:before{-webkit-app-region:no-drag}
+/* Keep the native traffic lights and the foreground branch controls outside the drag region. */
+html.native-mac-sidebar:not(:has(.model-management-window,.manage-dialog,.image-viewer)) .branch-outside-dismiss::before{
+  content:"";position:absolute;inset:0 0 auto 96px;height:min(43px,calc((100% - var(--branch-height)) / 2 - 1px));
+  -webkit-app-region:drag;
+}
 
 .image-viewer,.image-viewer-controls,.image-viewer-controls button{-webkit-app-region:no-drag}
 

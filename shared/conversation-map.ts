@@ -57,7 +57,16 @@ export function layoutConversationMap(data: ConversationMapData) {
     }
   }
   const nodes = [...points.values()];
-  return { nodes, width: Math.max(48, ...nodes.map(node => node.x + 24)), height: Math.max(48, ...nodes.map(node => node.y + 24)) };
+  const edges = [];
+  for (const node of nodes) {
+    const parent = node.parentId ? points.get(node.parentId) : undefined;
+    if (!parent) continue;
+    // Branches span other columns between rows, clear of any unrelated message dots.
+    const bend = (parent.y + node.y) / 2;
+    const path = parent.x === node.x ? `M${parent.x} ${parent.y}V${node.y}` : `M${parent.x} ${parent.y}V${bend}H${node.x}V${node.y}`;
+    edges.push({ id: node.id, path });
+  }
+  return { nodes, edges, width: Math.max(48, ...nodes.map(node => node.x + 24)), height: Math.max(48, ...nodes.map(node => node.y + 24)) };
 }
 
 export function mapBranchPath(data: ConversationMapData, streamId: string) {

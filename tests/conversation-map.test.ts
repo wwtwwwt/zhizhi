@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Store } from '../server/store';
-import { layoutConversationMap, mapBranchPath } from '../shared/conversation-map';
+import { layoutConversationMap, mapBranchPath, type ConversationMapData } from '../shared/conversation-map';
 import type { GenerationResult } from '../shared/types';
 
 let directory: string, store: Store;
@@ -56,6 +56,29 @@ test('map uses edited visible content and rejects unreachable navigation paths',
   expect(data.messages[1].preview).not.toContain('旧的回答');
   expect(mapBranchPath(data, session.root_stream_id)).toEqual([]);
   expect(() => mapBranchPath(data, 'missing')).toThrow('分支已发生变化');
+});
+
+test('branch connectors run between rows when another branch occupies an intervening column', () => {
+  const data: ConversationMapData = { rootStreamId: 'root', messages: [], branches: [] };
+  const content = { role: 'user', kind: 'note', status: 'complete', preview: '' } as const;
+  for (const [index, streamId] of ['early', 'middle', 'late'].entries()) {
+    const parentId = `root-${index}`;
+    data.messages.push({ ...content, id: parentId, streamId: 'root', parentId: index ? `root-${index - 1}` : null });
+    data.messages.push({ ...content, id: streamId, streamId, parentId });
+    data.branches.push({
+      anchor: { id: streamId, stream_id: streamId, source_node_id: parentId, start_offset: 0, end_offset: 1, selected_text: '引' },
+      parentMessageId: parentId, parentStreamId: 'root',
+    });
+  }
+  const { nodes, edges } = layoutConversationMap(data);
+  const points = new Map(nodes.map(node => [node.id, node]));
+  const origin = points.get('root-1')!, early = points.get('early')!, middle = points.get('middle')!;
+  expect(early.y).toBe(origin.y);
+  expect(early.x).toBeGreaterThan(origin.x);
+  expect(early.x).toBeLessThan(middle.x);
+  const bend = origin.y + 12;
+  expect(middle.y).toBe(bend + 12);
+  expect(edges.find(edge => edge.id === middle.id)?.path).toBe(`M${origin.x} ${origin.y}V${bend}H${middle.x}V${middle.y}`);
 });
 
 test('map search checks full current text and includes a branch quote only on its first message', () => {

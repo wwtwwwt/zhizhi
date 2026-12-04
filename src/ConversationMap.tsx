@@ -163,11 +163,9 @@ export function ConversationMap({ sessionId, open, selectedId, searchHost, onClo
     <div ref={splitBody} className={`conversation-map-body ${selectedMessage ? 'has-preview' : ''} ${split.resizing ? 'resizing' : ''}`} style={{ '--map-split': `${split.ratio * 100}%`, '--map-preview-width': `${split.width * (1 - split.ratio)}px` } as CSSProperties}>
     <div className="conversation-map-clip"><div className="conversation-map-scroll" ref={viewport} onScroll={hideHoverPreview} onMouseLeave={hideHoverPreview}>
       {error ? <p className="conversation-map-status" role="alert">{error}</p> : !layout ? <p className="conversation-map-status" role="status">{loading ? '正在读取地图…' : ''}</p> : !layout.nodes.length ? <p className="conversation-map-status">暂无消息</p> : <div className="conversation-map-stage"><div className={`conversation-map-canvas ${query.trim() && !searching && !searchError ? 'searching' : ''}`} style={{ width: layout.width, height: layout.height }}>
-        <svg width={layout.width} height={layout.height} aria-hidden="true">{layout.nodes.map(node => {
-          const parent = node.parentId ? points.get(node.parentId) : undefined;
-          if (!parent) return null;
-          return <path key={node.id} d={parent.x === node.x ? `M${parent.x} ${parent.y}V${node.y}` : `M${parent.x} ${parent.y}H${node.x}V${node.y}`}/>;
-        })}</svg>
+        <svg width={layout.width} height={layout.height} aria-hidden="true">
+          {layout.edges.map(edge => <path key={edge.id} d={edge.path}/>)}
+        </svg>
         {layout.nodes.map(node => <button key={node.id} className={`conversation-map-node map-node-${node.kind} ${currentHit?.messageId === node.id ? 'map-search-current' : ''}`} data-map-message={node.id} data-search-match={matches.has(node.id) || undefined} style={{ left: node.x, top: node.y }} aria-label={`${kindLabels[node.kind]}：${node.preview.slice(0, 60) || '生成中'}`} aria-current={selectedId === node.id ? 'location' : undefined} aria-pressed={selection?.id === node.id} disabled={jumping} onFocus={event => { const bounds = event.currentTarget.getBoundingClientRect(); showHoverPreview(node, bounds.right, bounds.bottom, 0); }} onBlur={hideHoverPreview} onMouseLeave={hideHoverPreview} onClick={() => { hideHoverPreview(); setSelection({ id: node.id }); }} onDoubleClick={() => jump(node, selection?.id === node.id ? selection.hit : undefined)}><span onMouseEnter={event => showHoverPreview(node, event.clientX, event.clientY)} onMouseLeave={hideHoverPreview}/></button>)}
       </div></div>}
     </div></div>

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { estimateMessages, modelBudget } from '../shared/models';
 import type { ChatMessage } from '../shared/types';
-import type { ConversationMapData, MapDiscussion, MapMessage } from '../shared/conversation-map';
+import { isMapPair, type ConversationMapData, type MapDiscussion, type MapMessage } from '../shared/conversation-map';
 import { renderPrompt } from './prompts';
 import { streamChat } from './providers/chat';
 import { AppError, type Store } from './store';
@@ -17,7 +17,7 @@ export function mapUnits(data: ConversationMapData) {
     let units = streams.get(message.streamId);
     if (!units) { units = []; streams.set(message.streamId, units); }
     const last = units.at(-1);
-    if (message.kind === 'assistant' && last?.kind === 'user' && last.members.length === 1 && message.parentId === last.members[0].id) {
+    if (last?.members.length === 1 && isMapPair(last.members[0], message)) {
       last.members.push(message);
     } else {
       units.push({ stream: last?.stream ?? streams.size, kind: message.kind, members: [message], quote: units.length ? undefined : quotes.get(message.streamId) });

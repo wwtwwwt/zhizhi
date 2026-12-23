@@ -431,7 +431,7 @@ html.native-sidebar-blur[data-theme] .sidebar{background:var(--material-surface)
 .map-node-note span{background:var(--highlight);border-color:var(--neutral-3,#888888)}
 .conversation-map-node:hover span,.conversation-map-node:focus-visible span{background:var(--neutral-1,#242424);box-shadow:0 0 0 3px var(--neutral-7,#eeeeee)}
 .conversation-map-node[aria-current=location] span{background:var(--neutral-0,#171717);border-color:var(--neutral-0,#171717);outline:2px solid var(--neutral-2,#555555);outline-offset:3px}
-.conversation-map-canvas.searching .conversation-map-node:not([data-search-match=true]):not([aria-current=location]):not([aria-pressed=true]){opacity:.35}
+.conversation-map-canvas.searching .conversation-map-node:not([inert]):not([data-search-match=true]):not([aria-current=location]):not([aria-pressed=true]){opacity:.35}
 .conversation-map-node[data-search-match=true] span{border-color:#527baa;box-shadow:0 0 0 3px var(--highlight)}
 .conversation-map-node.map-search-current span{background:#527baa;outline:2px solid #527baa;outline-offset:3px}
 .conversation-reading{position:relative;flex:1;min-height:0;overflow:hidden;clip-path:inset(0 0 1px 0)}.conversation-reading>.conversation-scroll{height:100%}

@@ -226,18 +226,49 @@ test('AI markers are opt-in, use the current composer, expand in place and revea
   const toggle = page.getByRole('button', { name: '对话地图', exact: true });
   const mark = page.getByRole('button', { name: 'AI 标记' });
   const group = page.locator('.map-group-bar');
-  const dots = page.locator('.conversation-map-node');
-  const question = page.locator('.map-question');
+  const dots = page.locator('.conversation-map-node:visible');
+  const question = page.locator('.map-question:visible');
+  const canvas = page.locator('.conversation-map-canvas');
+  const geometry = () => canvas.evaluate(el => ({
+    size: [el.clientWidth, el.clientHeight],
+    nodes: Array.from(el.querySelectorAll<HTMLElement>('.conversation-map-node'), n => [n.offsetLeft, n.offsetTop, n.firstElementChild!.clientHeight]),
+    paths: Array.from(el.querySelectorAll('path'), path => path.getAttribute('d'))
+  }));
   await toggle.click();
   await expect(dots).toHaveCount(2);
   await expect(question).toHaveCount(0);
   expect(calls).toEqual([]);
+  const original = await geometry();
   await mark.click();
   await expect(group).toHaveText('2');
+  await expect(group).toHaveCSS('opacity', '1');
   expect(calls).toEqual([model.id]);
   await expect(dots).toHaveCount(0);
   await expect(question).toHaveText('如何定位？');
-  const canvas = page.locator('.conversation-map-canvas');
+  expect(await geometry()).toEqual(original);
+  // Reverse halfway through the fade. The cover should be replaced by its
+  // dots at the same position, without jumping to either end of the fade.
+  const fade = await mark.evaluate(async button => {
+    if (!(button instanceof HTMLButtonElement)) throw new Error("Expected the AI marker button");
+    const cover = document.querySelector<HTMLElement>('.map-group-bar')!;
+    const dot = document.querySelector<HTMLElement>('.conversation-map-node')!;
+    const alpha = (el: HTMLElement) => Number(getComputedStyle(el).opacity);
+    button.click();
+    await Promise.resolve();
+    const fading = [cover, dot].map(el => el.getAnimations().find(a =>
+      a instanceof CSSTransition && a.transitionProperty === 'opacity')!);
+    for (const animation of fading) animation.currentTime = 75;
+    const before = alpha(cover), underneath = alpha(dot);
+    button.click();
+    await Promise.resolve();
+    return { before, underneath, after: alpha(cover) };
+  });
+  expect(fade.before).toBeGreaterThan(0);
+  expect(fade.before).toBeLessThan(1);
+  expect(fade.underneath).toBeCloseTo(1 - fade.before);
+  expect(fade.after).toBeCloseTo(fade.before);
+  await expect(group).toHaveCSS('opacity', '1');
+  expect(await geometry()).toEqual(original);
   const box = await canvas.boundingBox();
   await group.hover();
   await expect(page.getByRole('tooltip')).toContainText('使用搜索。');
@@ -254,6 +285,7 @@ test('AI markers are opt-in, use the current composer, expand in place and revea
   await mark.click();
   await expect(question).toHaveCount(1);
   expect(calls).toHaveLength(1);
+  expect(await geometry()).toEqual(original);
   await toggle.click();
   await toggle.click();
   await expect(mark).toHaveAttribute('aria-pressed', 'false');

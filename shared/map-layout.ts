@@ -1,7 +1,7 @@
-import type { ConversationMapData, MapDiscussion, MapMessage, MapPoint } from './conversation-map';
+import { isMapPair, type ConversationMapData, type MapDiscussion, type MapMessage, type MapPoint } from './conversation-map';
 
 type Measure = (text: string, main: boolean) => number;
-type Label = { lines: string[]; width: number; top: number; bottom: number };
+const labelWidth = 98, lineHeight = 14;
 type Track = { ids: string[]; parent?: string; depth: number };
 
 export function inkHeight(message: MapMessage) {
@@ -15,7 +15,7 @@ const graphemes = new Intl.Segmenter('zh', { granularity: 'grapheme' });
 // Balance short labels on word boundaries. Bound longer answers or identifiers
 // to two lines; the complete question is available in the accessible label.
 function wrap(text: string, width: (s: string) => number) {
-  const max = 98;
+  const max = labelWidth;
   if (width(text) <= max) return [text];
   let best = Infinity, lines: string[] = [];
   for (const { index } of words.segment(text)) {
@@ -40,7 +40,7 @@ function wrap(text: string, width: (s: string) => number) {
   return [...lines, line];
 }
 
-export function layoutDiscussions(data: ConversationMapData, groups: MapDiscussion[], measure: Measure) {
+export function layoutConversationMap(data: ConversationMapData) {
   const tracks = new Map<string, Track>(), children = new Map<string, string[]>();
   const points = new Map<string, MapPoint>(), bends = new Map<string, number>();
   for (const m of data.messages) {
@@ -55,14 +55,17 @@ export function layoutDiscussions(data: ConversationMapData, groups: MapDiscussi
     if (!children.has(parentMessageId)) children.set(parentMessageId, []);
     children.get(parentMessageId)!.push(anchor.stream_id);
   }
-  const labels = new Map<string, Label>();
-  for (const { messageIds, question } of groups) {
-    const first = messageIds[0], main = points.get(first)!.streamId === data.rootStreamId;
-    const width = (s: string) => measure(s, main);
-    const lines = wrap(question, width);
-    const center = messageIds.length > 1 && !children.has(first) ? 10 : 0;
-    labels.set(first, { lines, width: Math.ceil(Math.max(...lines.map(width))) + 2,
-      top: center - 7 * lines.length, bottom: center + 7 * lines.length });
+  // Reserve two text lines at each possible unit start. Neither model output
+  // nor toggling a group can change a point, an edge or the canvas dimensions.
+  const labels = new Map<string, { center: number; top: number; bottom: number; depth: number }>();
+  for (const { ids } of tracks.values()) {
+    for (const [i, id] of ids.entries()) {
+      const node = points.get(id)!;
+      if (isMapPair(points.get(ids[i - 1]), node)) continue;
+      const next = points.get(ids[i + 1]);
+      const center = next && isMapPair(node, next) && !children.has(id) ? 10 : 0;
+      labels.set(id, { center, top: center - lineHeight, bottom: center + lineHeight, depth: 0 });
+    }
   }
 
   function pack(spacing: number) {
@@ -79,7 +82,7 @@ export function layoutDiscussions(data: ConversationMapData, groups: MapDiscussi
       }
       return bound;
     }
-    const queue = [data.rootStreamId];
+    const queue = tracks.has(data.rootStreamId) ? [data.rootStreamId] : [];
     let width = 0, height = 0;
     while (queue.length) {
       const streamId = queue.pop()!, track = tracks.get(streamId)!;
@@ -118,7 +121,8 @@ export function layoutDiscussions(data: ConversationMapData, groups: MapDiscussi
         const p = points.get(id)!, label = labels.get(id);
         p.x = x;
         if (label) {
-          const edge = x + 13 + label.width;
+          label.depth = track.depth;
+          const edge = x + 13 + labelWidth + 2;
           range(p.y + label.top - 3, p.y + label.bottom + 3, edge);
           width = Math.max(width, edge);
         }
@@ -127,7 +131,7 @@ export function layoutDiscussions(data: ConversationMapData, groups: MapDiscussi
     return { width, height };
   }
 
-  // Compare a bounded number of layouts. Measuring text is only done once.
+  // Compare a bounded number of layouts.
   const candidates = [0, 48, 104, 160];
   let best = 0, score = Infinity;
   for (const spacing of candidates) {
@@ -144,12 +148,19 @@ export function layoutDiscussions(data: ConversationMapData, groups: MapDiscussi
       : `M${parent.x} ${parent.y}V${bends.get(parent.id)}H${node.x}V${node.y}`;
     return [{ id: node.id, path }];
   });
-  const discussions = groups.map(group => {
-    const first = points.get(group.messageIds[0])!, last = points.get(group.messageIds.at(-1)!)!;
-    const label = labels.get(first.id)!;
-    const top = first.y - inkHeight(first) / 2;
-    return { ...group, first, label, top, height: last.y + inkHeight(last) / 2 - top, depth: tracks.get(first.streamId)!.depth };
-  });
   const forks = [...bends].map(([id, y]) => ({ id, x: points.get(id)!.x, y }));
-  return { nodes, edges, width: width + 24, height: height + 22, discussions, forks };
+  return { nodes, points, edges, width: width + 24, height: height + 22, labels, forks };
+}
+
+export function placeDiscussions(layout: ReturnType<typeof layoutConversationMap>, groups: MapDiscussion[], measure: Measure) {
+  return groups.map(group => {
+    const first = layout.points.get(group.messageIds[0])!, last = layout.points.get(group.messageIds.at(-1)!)!;
+    const { center, depth } = layout.labels.get(first.id)!;
+    const width = (s: string) => measure(s, depth === 0);
+    const lines = wrap(group.question, width);
+    const label = { lines, width: Math.ceil(Math.max(...lines.map(width))) + 2,
+      top: center - lineHeight * lines.length / 2, bottom: center + lineHeight * lines.length / 2 };
+    const top = first.y - inkHeight(first) / 2;
+    return { ...group, first, label, top, height: last.y + inkHeight(last) / 2 - top, depth };
+  });
 }

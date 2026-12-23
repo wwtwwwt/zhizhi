@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Store } from '../server/store';
-import { layoutConversationMap, mapBranchPath, type ConversationMapData } from '../shared/conversation-map';
+import { layoutConversationMap } from '../shared/map-layout';
+import { mapBranchPath, type ConversationMapData } from '../shared/conversation-map';
 import type { GenerationResult } from '../shared/types';
 
 let directory: string, store: Store;
@@ -70,15 +71,20 @@ test('branch connectors run between rows when another branch occupies an interve
       parentMessageId: parentId, parentStreamId: 'root',
     });
   }
-  const { nodes, edges } = layoutConversationMap(data);
+  const layout = layoutConversationMap(data);
+  const { nodes, edges } = layout;
   const points = new Map(nodes.map(node => [node.id, node]));
-  const origin = points.get('root-1')!, early = points.get('early')!, middle = points.get('middle')!;
-  expect(early.y).toBe(origin.y);
-  expect(early.x).toBeGreaterThan(origin.x);
-  expect(early.x).toBeLessThan(middle.x);
-  const bend = origin.y + 12;
-  expect(middle.y).toBe(bend + 12);
-  expect(edges.find(edge => edge.id === middle.id)?.path).toBe(`M${origin.x} ${origin.y}V${bend}H${middle.x}V${middle.y}`);
+  for (const edge of edges) {
+    const child = points.get(edge.id)!, origin = points.get(child.parentId!)!;
+    if (origin.streamId === child.streamId) continue;
+    const bend = layout.forks.find(fork => fork.id === origin.id)!.y;
+    expect(bend).toBeGreaterThan(origin.y);
+    expect(bend).toBeLessThan(child.y);
+    expect(edge.path).toBe(`M${origin.x} ${origin.y}V${bend}H${child.x}V${child.y}`);
+    for (const node of nodes) {
+      if (node.x > origin.x && node.x < child.x) expect(Math.abs(node.y - bend)).toBeGreaterThan(9);
+    }
+  }
 });
 
 test('map search checks full current text and includes a branch quote only on its first message', () => {

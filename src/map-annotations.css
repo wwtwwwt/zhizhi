@@ -79,15 +79,32 @@
 .map-discussion:is(:hover,:focus-within) .map-group-bar span { visibility: hidden; }
 .map-discussion:is(:hover,:focus-within) .map-group-bar::after { content: "+"; font-size: 14px; }
 .map-discussion:is(:hover,:focus-within) .map-question, .map-discussion .map-question[aria-expanded=true] { color: var(--map-emphasis); }
-.map-annotated.searching .map-discussion:not([data-search-match]) .map-question { opacity: .48; }
+.map-annotated.searching .map-discussion:not([data-search-match]) .map-question:not([inert]) { opacity: .48; }
 .map-annotated .conversation-map-node { width: 19px; height: 19px; color: var(--map-dot); }
 .map-annotated .conversation-map-node[data-main] { color: var(--map-emphasis); }
 .map-annotated .conversation-map-node span { width: 8px; border-radius: 5px; }
 .map-annotated .conversation-map-node:not([aria-current],[data-search-match]) span { border-color: currentColor; }
 .map-annotated :is(.map-node-assistant,.map-node-document):not([aria-current],[data-search-match]) span { background: currentColor; }
-@media(prefers-reduced-motion:no-preference) {
-  .map-annotated .conversation-map-node span { animation: map-node-in .15s ease-out; }
-  @keyframes map-node-in { from { opacity: 0; transform: scale(.7); } }
+/* Keep the dots mounted under their covers so interrupted transitions reverse
+   from the current frame. Inert disables hit testing and focus immediately. */
+.map-annotated :is(.conversation-map-node, .map-group-bar, .map-question)[inert] {
+  visibility: hidden;
+  pointer-events: none;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .map-annotated :is(.conversation-map-node, .map-group-bar, .map-question) {
+    transition: opacity .2s ease, visibility .2s, transform .24s cubic-bezier(.22,.61,.36,1),
+                background-color .14s, color .12s;
+  }
+  .map-group-bar { z-index: 1; }
+  .map-group-bar[inert] { transform: translateX(-50%) scaleX(.5); }
+  .map-question[inert] { transform: translateX(-5px); }
+  @starting-style {
+    .map-annotated .map-group-bar { opacity: 0; transform: translateX(-50%) scaleX(.5); }
+    .map-annotated .map-question { opacity: 0; transform: translateX(-5px); }
+  }
 }
 
 .map-summary-tip { width: max-content; max-width: min(240px, calc(100vw - 24px)); padding: 8px 11px; }

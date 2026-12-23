@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUpRight, ChevronDown, ChevronUp, Search, Sparkles, Square, X } from 'lucide-react';
-import { layoutConversationMap, type ConversationMapData, type MapDiscussion, type MapMessage, type MapSearchHit } from '../shared/conversation-map';
+import type { ConversationMapData, MapDiscussion, MapMessage, MapSearchHit } from '../shared/conversation-map';
 import { labelFont, useMapAnnotations } from './useMapAnnotations';
 import { inkHeight } from '../shared/map-layout';
 import { useAppState } from './client';
@@ -26,7 +26,6 @@ export function ConversationMap({ sessionId, open, selectedId, searchHost, onClo
   const [messagePreview, setMessagePreview] = useState<Message | null>(null);
   const previewStreams = useMemo(() => new Map<string, Stream>(), [sessionId, state.streams]);
   const hadPreview = useRef(false);
-  const previousMode = useRef(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState('');
   const contentPreview = useRef<HTMLDivElement>(null);
@@ -75,20 +74,19 @@ export function ConversationMap({ sessionId, open, selectedId, searchHost, onClo
     return () => element.removeEventListener('wheel', wheel);
   }, []);
   const annotations = useMapAnnotations(sessionId, open, data);
-  const marked = annotations.layout;
-  const layout = useMemo(() => marked ?? (data ? layoutConversationMap(data) : null), [data, marked]);
+  const { layout, discussions, shown: marked } = annotations;
   const groups = useMemo(() => {
     const byMessage = new Map<string, string>();
-    for (const group of marked?.discussions ?? []) {
+    for (const group of discussions) {
       if (group.messageIds.length < 2) continue;
       for (const id of group.messageIds) byMessage.set(id, group.first.id);
     }
     return byMessage;
-  }, [marked]);
-  const selectedGroup = selection && groups.get(selection.id);
+  }, [discussions]);
+  const selectedGroup = marked && selection && groups.get(selection.id);
   const ready = data?.revision && data.messages.length && !data.messages.some(m => m.status === 'queued' || m.status === 'streaming');
   useEffect(hideHoverPreview, [marked]);
-  const points = useMemo(() => new Map(layout?.nodes.map(node => [node.id, node])), [layout]);
+  const points = layout?.points;
   const branches = useMemo(() => new Map(data?.branches.map(branch => [branch.anchor.stream_id, branch])), [data]);
   const matches = useMemo(() => new Set(searchHits.map(hit => hit.messageId)), [searchHits]);
   const currentHit = searchHits[resultIndex];
@@ -152,8 +150,7 @@ export function ConversationMap({ sessionId, open, selectedId, searchHost, onClo
     if (selectedGroup) annotations.setGroupOpen(selectedGroup, true);
   }, [selectedGroup]);
   useEffect(() => {
-    if (open && selection && (selection.hit || !hadPreview.current || previousMode.current !== !!marked)) centerNode(selection.id);
-    previousMode.current = !!marked;
+    if (open && selection && (selection.hit || !hadPreview.current)) centerNode(selection.id);
     hadPreview.current = open && !!selection;
   }, [open, selection, layout]);
   const moveResult = (direction: number) => {
@@ -178,7 +175,7 @@ export function ConversationMap({ sessionId, open, selectedId, searchHost, onClo
     const { left: x, top: y } = hoverPreview;
     const bounds = view.getBoundingClientRect();
     const { width, height } = tip.getBoundingClientRect();
-    const obstacles = Array.from(view.querySelectorAll('.map-question,.map-group-bar,.conversation-map-node'),
+    const obstacles = Array.from(view.querySelectorAll('.map-question:not([inert]),.map-group-bar:not([inert]),.conversation-map-node:not([inert])'),
       el => el.getBoundingClientRect()).filter(r => r.bottom >= bounds.top && r.top <= bounds.bottom);
     let score = Infinity;
     for (const dx of [22, -width - 22, -width / 2]) {
@@ -209,16 +206,16 @@ export function ConversationMap({ sessionId, open, selectedId, searchHost, onClo
         {annotations.busy ? '停止标记' : 'AI 标记'}
       </button>
       <label className="map-search-field"><Search size={14}/><input type="search" aria-label="搜索对话地图" placeholder="搜索消息和引用内容" maxLength={200} value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); moveResult(event.shiftKey ? -1 : 1); } if (event.key === 'Escape' && query) { event.preventDefault(); event.stopPropagation(); setQuery(''); } }}/>{query && <button aria-label="清除地图搜索" onClick={() => setQuery('')}><X size={13}/></button>}</label>
-      {query.trim() && <><output className="map-search-count" aria-live="polite">{searching ? '搜索中…' : searchError || (searchHits.length ? `${resultIndex + 1} / ${searchHits.length}` : '无结果')}</output><div className="map-search-actions"><button aria-label="上一个搜索结果" disabled={!searchHits.length} onClick={() => moveResult(-1)}><ChevronUp size={15}/></button><button aria-label="下一个搜索结果" disabled={!searchHits.length} onClick={() => moveResult(1)}><ChevronDown size={15}/></button><button aria-label="打开搜索结果" disabled={!currentHit || jumping} onClick={() => { const message = currentHit && points.get(currentHit.messageId); if (message) jump(message, currentHit); }}><ArrowUpRight size={15}/></button></div></>}
+      {query.trim() && <><output className="map-search-count" aria-live="polite">{searching ? '搜索中…' : searchError || (searchHits.length ? `${resultIndex + 1} / ${searchHits.length}` : '无结果')}</output><div className="map-search-actions"><button aria-label="上一个搜索结果" disabled={!searchHits.length} onClick={() => moveResult(-1)}><ChevronUp size={15}/></button><button aria-label="下一个搜索结果" disabled={!searchHits.length} onClick={() => moveResult(1)}><ChevronDown size={15}/></button><button aria-label="打开搜索结果" disabled={!currentHit || jumping} onClick={() => { const message = currentHit && points?.get(currentHit.messageId); if (message) jump(message, currentHit); }}><ArrowUpRight size={15}/></button></div></>}
     </div>, searchHost)}
     <div ref={splitBody} className={`conversation-map-body ${selectedMessage ? 'has-preview' : ''} ${split.resizing ? 'resizing' : ''}`} style={{ '--map-split': `${split.ratio * 100}%`, '--map-preview-width': `${split.width * (1 - split.ratio)}px` } as CSSProperties}>
     <div className="conversation-map-clip"><div className="conversation-map-scroll" ref={viewport} onScroll={hideHoverPreview} onMouseLeave={hideHoverPreview}>
-      {error ? <p className="conversation-map-status" role="alert">{error}</p> : !layout ? <p className="conversation-map-status" role="status">{loading ? '正在读取地图…' : ''}</p> : !layout.nodes.length ? <p className="conversation-map-status">暂无消息</p> : <div className="conversation-map-stage"><div className={`conversation-map-canvas ${marked ? 'map-annotated' : ''} ${query.trim() && !searching && !searchError ? 'searching' : ''}`} style={{ width: layout.width, height: layout.height }}>
+      {error ? <p className="conversation-map-status" role="alert">{error}</p> : !layout ? <p className="conversation-map-status" role="status">{loading ? '正在读取地图…' : ''}</p> : !layout.nodes.length ? <p className="conversation-map-status">暂无消息</p> : <div className="conversation-map-stage"><div className={`conversation-map-canvas map-annotated ${query.trim() && !searching && !searchError ? 'searching' : ''}`} style={{ width: layout.width, height: layout.height }}>
         <svg width={layout.width} height={layout.height} aria-hidden="true">
-          {layout.edges.map(edge => <path key={edge.id} className={marked && points.get(edge.id)?.streamId === data?.rootStreamId ? 'map-trunk' : undefined} d={edge.path}/>)}
-          {marked?.forks.map(fork => <circle key={'fork-' + fork.id} className={points.get(fork.id)?.streamId === data?.rootStreamId ? 'map-trunk' : undefined} cx={fork.x} cy={fork.y} r={2.5}/>)}
+          {layout.edges.map(edge => <path key={edge.id} className={points?.get(edge.id)?.streamId === data?.rootStreamId ? 'map-trunk' : undefined} d={edge.path}/>)}
+          {layout.forks.map(fork => <circle key={'fork-' + fork.id} className={points?.get(fork.id)?.streamId === data?.rootStreamId ? 'map-trunk' : undefined} cx={fork.x} cy={fork.y} r={2.5}/>)}
         </svg>
-        {marked?.discussions.map(group => {
+        {discussions.map(group => {
           const { first, label, messageIds } = group;
           const single = messageIds.length === 1;
           const expanded = single || annotations.expanded.has(first.id) || selectedGroup === first.id;
@@ -242,17 +239,17 @@ export function ConversationMap({ sessionId, open, selectedId, searchHost, onClo
           };
           return <div key={first.id} className="map-discussion" data-depth={Math.min(group.depth, 3)}
             data-search-match={messageIds.some(id => matches.has(id)) || undefined}>
-            {!expanded && <button {...common} className="map-group-bar" tabIndex={-1} aria-current={selectedId && messageIds.includes(selectedId) ? 'location' : undefined}
+            {!single && <button {...common} inert={!marked || expanded} className="map-group-bar" tabIndex={-1} aria-current={selectedId && messageIds.includes(selectedId) ? 'location' : undefined}
               style={{ left: first.x, top: group.top, height: group.height }}><span>{messageIds.length}</span></button>}
-            <button {...common} className="map-question" style={{ left: first.x + 13, top: first.y + label.top, width: label.width, fontFamily: labelFont }}>
+            <button {...common} inert={!marked} className="map-question" style={{ left: first.x + 13, top: first.y + label.top, width: label.width, fontFamily: labelFont }}>
               {label.lines.join('\n')}
             </button>
           </div>;
         })}
         {layout.nodes.map(node => {
           const groupId = groups.get(node.id);
-          if (groupId && selectedGroup !== groupId && !annotations.expanded.has(groupId)) return null;
-          return <button key={node.id} className={`conversation-map-node map-node-${node.kind} ${currentHit?.messageId === node.id ? 'map-search-current' : ''}`} data-map-message={node.id} data-search-match={matches.has(node.id) || undefined} style={{ left: node.x, top: node.y }} data-main={node.streamId === data?.rootStreamId || undefined} aria-label={`${kindLabels[node.kind]}：${node.preview.slice(0, 60) || '生成中'}`} aria-current={selectedId === node.id ? 'location' : undefined} aria-pressed={selection?.id === node.id} disabled={jumping} onFocus={event => { const bounds = event.currentTarget.getBoundingClientRect(); showHoverPreview(node, bounds.right, bounds.bottom, 0); }} onBlur={hideHoverPreview} onMouseLeave={hideHoverPreview} onClick={() => { hideHoverPreview(); setSelection({ id: node.id }); }} onDoubleClick={() => jump(node, selection?.id === node.id ? selection.hit : undefined)}><span style={marked ? { height: inkHeight(node) } : undefined} onMouseEnter={event => showHoverPreview(node, event.clientX, event.clientY)} onMouseLeave={hideHoverPreview}/></button>;
+          const covered = marked && !!groupId && selectedGroup !== groupId && !annotations.expanded.has(groupId);
+          return <button key={node.id} inert={covered} className={`conversation-map-node map-node-${node.kind} ${currentHit?.messageId === node.id ? 'map-search-current' : ''}`} data-map-message={node.id} data-search-match={matches.has(node.id) || undefined} style={{ left: node.x, top: node.y }} data-main={node.streamId === data?.rootStreamId || undefined} aria-label={`${kindLabels[node.kind]}：${node.preview.slice(0, 60) || '生成中'}`} aria-current={selectedId === node.id ? 'location' : undefined} aria-pressed={selection?.id === node.id} disabled={jumping} onFocus={event => { const bounds = event.currentTarget.getBoundingClientRect(); showHoverPreview(node, bounds.right, bounds.bottom, 0); }} onBlur={hideHoverPreview} onMouseLeave={hideHoverPreview} onClick={() => { hideHoverPreview(); setSelection({ id: node.id }); }} onDoubleClick={() => jump(node, selection?.id === node.id ? selection.hit : undefined)}><span style={{ height: inkHeight(node) }} onMouseEnter={event => showHoverPreview(node, event.clientX, event.clientY)} onMouseLeave={hideHoverPreview}/></button>;
         })}
       </div></div>}
     </div></div>

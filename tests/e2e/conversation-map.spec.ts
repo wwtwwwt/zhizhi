@@ -2,9 +2,9 @@ import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import type { ConversationMapData } from '../../shared/conversation-map';
 
-test('large maps scroll on both axes while keeping fixed node spacing', async ({ page, request }) => {
+test('large maps stay compact until labels arrive and animate branches with their connectors', async ({ page, request }) => {
   const session = await (await request.post('/api/sessions', { data: { title: '大地图' } })).json();
-  const data: ConversationMapData = { rootStreamId: session.root_stream_id, messages: [], branches: [] };
+  const data: ConversationMapData = { revision: 'a'.repeat(64), rootStreamId: session.root_stream_id, messages: [], branches: [] };
   for (let index = 0; index < 40; index++) data.messages.push({ id: `root-${index}`, streamId: data.rootStreamId, parentId: index ? `root-${index - 1}` : null, role: 'assistant', kind: 'assistant', status: 'complete', preview: '主消息' });
   for (let index = 0; index < 40; index++) {
     const streamId = `branch-${index}`;
@@ -12,6 +12,14 @@ test('large maps scroll on both axes while keeping fixed node spacing', async ({
     data.messages.push({ id: streamId, streamId, parentId: 'root-0', role: 'user', kind: 'note', status: 'complete', preview: '笔记' });
   }
   await page.route(`**/api/sessions/${session.id}/map`, route => route.fulfill({ json: data }));
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  await page.route('**/map/annotations', async route => {
+    await pending;
+    await route.fulfill({ json: { groups: data.messages.map(m => ({
+      messageIds: [m.id], question: '怎样理解这个分支？', answer: '测试'
+    })) } });
+  });
   await page.goto('/');
   await page.evaluate(id => localStorage.setItem('lastSession', id), session.id);
   await page.reload();
@@ -29,6 +37,42 @@ test('large maps scroll on both axes while keeping fixed node spacing', async ({
   await page.keyboard.up('Control');
   expect((await canvas.boundingBox())?.width).toBe(size?.width);
   expect((await canvas.boundingBox())?.height).toBe(size?.height);
+  const mark = page.getByRole('button', { name: 'AI 标记' });
+  await mark.click();
+  await expect(page.getByRole('button', { name: '停止标记' })).toBeVisible();
+  expect((await canvas.boundingBox())?.width).toBe(size?.width);
+  // Keep a middle branch in view while the model finishes.
+  const focus = viewport.locator('[data-map-message="branch-19"]');
+  await viewport.evaluate(view => { view.scrollLeft = (view.scrollWidth - view.clientWidth) / 2; view.scrollTop = 0; });
+  const before = (await focus.boundingBox())!.x;
+  // Sample the first expansion in the browser, including SVG presentation attributes.
+  await canvas.evaluate(el => {
+    el.addEventListener('transitionrun', function sample(event) {
+      if (event.target !== el || (event as TransitionEvent).propertyName !== 'width') return;
+      el.removeEventListener('transitionrun', sample);
+      for (const animation of el.getAnimations({ subtree: true })) animation.currentTime = 125;
+      const path = el.querySelectorAll('path')[40]!;
+      const end = path.getPointAtLength(path.getTotalLength());
+      const dot = el.querySelector<HTMLElement>('[data-map-message="branch-1"]')!;
+      const fork = el.querySelector('circle')!;
+      el.setAttribute('data-motion', JSON.stringify({
+        width: el.clientWidth, x: dot.offsetLeft, y: dot.offsetTop, edgeX: end.x, edgeY: end.y,
+        bend: path.getPointAtLength(80).y, fork: parseFloat(getComputedStyle(fork).cy),
+      }));
+    });
+  });
+  finish();
+  await expect(canvas).toHaveAttribute('data-motion', /width/);
+  const motion = JSON.parse((await canvas.getAttribute('data-motion'))!);
+  await expect.poll(() => canvas.evaluate(el => el.getAnimations().length)).toBe(0);
+  expect(Math.abs((await focus.boundingBox())!.x - before)).toBeLessThan(110);
+  expect(motion.width).toBeGreaterThan(size!.width);
+  expect(motion.width).toBeLessThan((await canvas.boundingBox())!.width);
+  expect(Math.abs(motion.x - motion.edgeX)).toBeLessThan(1);
+  expect(Math.abs(motion.y - motion.edgeY)).toBeLessThan(1);
+  expect(Math.abs(motion.bend - motion.fork)).toBeLessThan(1);
+  await mark.click();
+  await expect.poll(() => canvas.evaluate(el => el.clientWidth)).toBe(size!.width);
 });
 
 test('map panel opens below topbar, previews dots and navigates root and nested branch messages', async ({ page, request }) => {
@@ -245,7 +289,9 @@ test('AI markers are opt-in, use the current composer, expand in place and revea
   expect(calls).toEqual([model.id]);
   await expect(dots).toHaveCount(0);
   await expect(question).toHaveText('如何定位？');
-  expect(await geometry()).toEqual(original);
+  await expect.poll(() => canvas.evaluate(el => el.getAnimations().length)).toBe(0);
+  const labeled = await geometry();
+  expect(labeled.size[0]).toBeGreaterThan(original.size[0]);
   // Reverse halfway through the fade. The cover should be replaced by its
   // dots at the same position, without jumping to either end of the fade.
   const fade = await mark.evaluate(async button => {
@@ -268,7 +314,7 @@ test('AI markers are opt-in, use the current composer, expand in place and revea
   expect(fade.underneath).toBeCloseTo(1 - fade.before);
   expect(fade.after).toBeCloseTo(fade.before);
   await expect(group).toHaveCSS('opacity', '1');
-  expect(await geometry()).toEqual(original);
+  await expect.poll(geometry).toEqual(labeled);
   const box = await canvas.boundingBox();
   await group.hover();
   await expect(page.getByRole('tooltip')).toContainText('使用搜索。');
@@ -282,10 +328,11 @@ test('AI markers are opt-in, use the current composer, expand in place and revea
   await expect(page.locator('.map-message-detail')).toContainText('定位标记问题');
   await mark.click();
   await expect(question).toHaveCount(0);
+  await expect.poll(geometry).toEqual(original);
   await mark.click();
   await expect(question).toHaveCount(1);
   expect(calls).toHaveLength(1);
-  expect(await geometry()).toEqual(original);
+  await expect.poll(geometry).toEqual(labeled);
   await toggle.click();
   await toggle.click();
   await expect(mark).toHaveAttribute('aria-pressed', 'false');

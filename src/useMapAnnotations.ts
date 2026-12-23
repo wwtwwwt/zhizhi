@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ConversationMapData, MapDiscussion } from '../shared/conversation-map';
-import { layoutConversationMap, placeDiscussions } from '../shared/map-layout';
+import { layoutConversationMap } from '../shared/map-layout';
 import { composerModelId } from './SendComposer';
 import { notify } from './client';
 
@@ -47,20 +47,25 @@ export function useMapAnnotations(sessionId: string, open: boolean, data: Conver
     }
   };
 
-  const layout = useMemo(() => data && layoutConversationMap(data), [data]);
-  const discussions = useMemo(() => {
-    if (!layout || !result || result.revision !== data?.revision) return [];
+  const compact = useMemo(() => data && layoutConversationMap(data), [data]);
+  const annotated = useMemo(() => {
+    if (!data || !result || result.revision !== data.revision) return null;
     const context = document.createElement('canvas').getContext('2d')!;
-    return placeDiscussions(layout, result.groups, (text, main) => {
-      context.font = `${main ? 500 : 400} 11px ${labelFont}`;
-      return context.measureText(text).width;
+    return layoutConversationMap(data, {
+      groups: result.groups,
+      measure(text, main) {
+        context.font = `${main ? 500 : 400} 11px ${labelFont}`;
+        return context.measureText(text).width;
+      }
     });
-  }, [layout, result, data?.revision]);
+  }, [data, result]);
+  const layout = shown && annotated ? annotated : compact;
   const setGroupOpen = (id: string, value: boolean) => setExpanded(previous => {
     if (previous.has(id) === value) return previous;
     const next = new Set(previous);
     if (value) next.add(id); else next.delete(id);
     return next;
   });
-  return { busy, toggle, layout, discussions, shown: shown && !!discussions.length, expanded, setGroupOpen };
+  return { busy, toggle, layout, compact, discussions: annotated?.discussions ?? compact?.discussions ?? [],
+    shown: shown && !!annotated, expanded, setGroupOpen };
 }

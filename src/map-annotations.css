@@ -85,6 +85,26 @@
 .map-annotated .conversation-map-node span { width: 8px; border-radius: 5px; }
 .map-annotated .conversation-map-node:not([aria-current],[data-search-match]) span { border-color: currentColor; }
 .map-annotated :is(.map-node-assistant,.map-node-document):not([aria-current],[data-search-match]) span { background: currentColor; }
+.map-annotated { overflow: clip; overflow-anchor: none; }
+.map-annotated > svg { width: 100%; height: 100%; }
+.map-group-bar {
+  left: var(--compact-left);
+  top: var(--compact-top);
+  height: var(--compact-height);
+}
+.map-question {
+  left: calc(var(--compact-left) + 13px);
+  top: var(--compact-label-top);
+}
+.map-labeled .map-group-bar {
+  left: var(--bar-left);
+  top: var(--bar-top);
+  height: var(--bar-height);
+}
+.map-labeled .map-question {
+  left: calc(var(--bar-left) + 13px);
+  top: var(--label-top);
+}
 /* Keep the dots mounted under their covers so interrupted transitions reverse
    from the current frame. Inert disables hit testing and focus immediately. */
 .map-annotated :is(.conversation-map-node, .map-group-bar, .map-question)[inert] {
@@ -94,16 +114,36 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* Keep path endpoints, forks, dots and covers on the same easing curve. */
+  .map-annotated {
+    --map-motion: .36s cubic-bezier(.32,0,.18,1);
+    transition: width var(--map-motion), height var(--map-motion);
+  }
+  .map-annotated path { transition: d var(--map-motion); }
+  .map-annotated circle { transition: cx var(--map-motion), cy var(--map-motion); }
   .map-annotated :is(.conversation-map-node, .map-group-bar, .map-question) {
-    transition: opacity .2s ease, visibility .2s, transform .24s cubic-bezier(.22,.61,.36,1),
+    transition: left var(--map-motion), top var(--map-motion), height var(--map-motion),
+                opacity .2s ease var(--fade-delay, 0s), visibility .2s, transform .24s cubic-bezier(.22,.61,.36,1),
                 background-color .14s, color .12s;
   }
+  .map-labeled .map-question { --fade-delay: .16s; }
   .map-group-bar { z-index: 1; }
   .map-group-bar[inert] { transform: translateX(-50%) scaleX(.5); }
   .map-question[inert] { transform: translateX(-5px); }
   @starting-style {
-    .map-annotated .map-group-bar { opacity: 0; transform: translateX(-50%) scaleX(.5); }
-    .map-annotated .map-question { opacity: 0; transform: translateX(-5px); }
+    .map-annotated .map-group-bar {
+      opacity: 0;
+      transform: translateX(-50%) scaleX(.5);
+      left: var(--compact-left);
+      top: var(--compact-top);
+      height: var(--compact-height);
+    }
+    .map-annotated .map-question {
+      opacity: 0;
+      transform: translateX(-5px);
+      left: calc(var(--compact-left) + 13px);
+      top: var(--compact-label-top);
+    }
   }
 }
 

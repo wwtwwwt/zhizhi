@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { createApp } from '../server/app';
 import { Store } from '../server/store';
 import { mapUnits, parseDiscussions } from '../server/map-annotations';
-import { inkHeight, layoutConversationMap, placeDiscussions } from '../shared/map-layout';
+import { inkHeight, layoutConversationMap } from '../shared/map-layout';
 import type { ConversationMapData, MapMessage } from '../shared/conversation-map';
 
 let dir: string, store: Store;
@@ -48,8 +48,13 @@ test('partition is exhaustive, preserves pairs, isolates documents/notes and nev
     expect(() => parse(ends)).toThrow('分组无效');
   }
   expect(() => parseDiscussions('just text', units)).toThrow('分组无效');
-  const layout = layoutConversationMap(data);
-  const discussions = placeDiscussions(layout, groups, text => text.length * 11);
+  const compact = layoutConversationMap(data);
+  const layout = layoutConversationMap(data, { groups, measure: text => text.length * 11 });
+  const { discussions } = layout;
+  expect(compact.width).toBeLessThan(layout.width);
+  expect(compact.height).toBeLessThan(layout.height);
+  expect(compact.nodes.map(n => [n.id, n.parentId])).toEqual(layout.nodes.map(n => [n.id, n.parentId]));
+  expect(compact.edges.map(e => e.path.replace(/[0-9]+/g, ''))).toEqual(layout.edges.map(e => e.path.replace(/[0-9]+/g, '')));
   const byId = new Map(layout.nodes.map(node => [node.id, node]));
   const end = byId.get('root4')!, start = byId.get('root1')!;
   expect(discussions[1].height).toBe(end.y - start.y + (inkHeight(start) + inkHeight(end)) / 2);

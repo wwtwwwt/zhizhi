@@ -11,6 +11,41 @@ import type { Message, Stream } from '../shared/types';
 
 const kindLabels = { user: '用户', assistant: 'AI', note: '笔记', document: '文档' };
 
+// Follow a visible message through reflow, without fighting manual scrolling.
+function keepMapFocus(view: HTMLElement, selected?: string) {
+  const canvas = view.querySelector<HTMLElement>('.conversation-map-canvas');
+  if (!canvas || (!selected && !view.scrollLeft && !view.scrollTop)) return;
+  const motion = canvas.getAnimations();
+  if (!motion.length) return;
+  const bounds = view.getBoundingClientRect();
+  let best = Infinity, anchor: HTMLElement | undefined;
+  for (const node of canvas.querySelectorAll<HTMLElement>('[data-map-message]')) {
+    const { left, top } = node.getBoundingClientRect();
+    if (left < bounds.left || left > bounds.right || top < bounds.top || top > bounds.bottom) continue;
+    const distance = node.dataset.mapMessage === selected ? 0 :
+      Math.hypot(left - bounds.left - bounds.width / 2, top - bounds.top - bounds.height / 2);
+    if (distance < best) { best = distance; anchor = node; }
+    if (!best) break;
+  }
+  if (!anchor) return;
+  const target = anchor, origin = target.getBoundingClientRect();
+  const follow = () => {
+    const rect = target.getBoundingClientRect();
+    view.scrollBy({ left: rect.left - origin.left, top: rect.top - origin.top, behavior: 'instant' });
+  };
+  const observer = new ResizeObserver(follow);
+  const stop = () => {
+    observer.disconnect();
+    view.removeEventListener('wheel', stop);
+    view.removeEventListener('pointerdown', stop);
+  };
+  observer.observe(canvas);
+  view.addEventListener('wheel', stop, { passive: true });
+  view.addEventListener('pointerdown', stop);
+  void Promise.allSettled(motion.map(a => a.finished)).then(stop);
+  return stop;
+}
+
 export function ConversationMap({ sessionId, open, selectedId, searchHost, onClose, onJump }: { sessionId: string; open: boolean; selectedId?: string | null; searchHost: HTMLElement | null; onClose: () => void; onJump: (message: MapMessage, data: ConversationMapData, hit?: MapSearchHit) => Promise<void> }) {
   const state = useAppState();
   const [data, setData] = useState<ConversationMapData | null>(null);
@@ -75,6 +110,9 @@ export function ConversationMap({ sessionId, open, selectedId, searchHost, onClo
   }, []);
   const annotations = useMapAnnotations(sessionId, open, data);
   const { layout, discussions, shown: marked } = annotations;
+  useLayoutEffect(() => {
+    if (open && viewport.current) return keepMapFocus(viewport.current, selection?.id);
+  }, [open, marked, selection?.id]);
   const groups = useMemo(() => {
     const byMessage = new Map<string, string>();
     for (const group of discussions) {
@@ -152,7 +190,7 @@ export function ConversationMap({ sessionId, open, selectedId, searchHost, onClo
   useEffect(() => {
     if (open && selection && (selection.hit || !hadPreview.current)) centerNode(selection.id);
     hadPreview.current = open && !!selection;
-  }, [open, selection, layout]);
+  }, [open, selection]);
   const moveResult = (direction: number) => {
     if (!searchHits.length) return;
     const next = (resultIndex + direction + searchHits.length) % searchHits.length;
@@ -210,7 +248,7 @@ export function ConversationMap({ sessionId, open, selectedId, searchHost, onClo
     </div>, searchHost)}
     <div ref={splitBody} className={`conversation-map-body ${selectedMessage ? 'has-preview' : ''} ${split.resizing ? 'resizing' : ''}`} style={{ '--map-split': `${split.ratio * 100}%`, '--map-preview-width': `${split.width * (1 - split.ratio)}px` } as CSSProperties}>
     <div className="conversation-map-clip"><div className="conversation-map-scroll" ref={viewport} onScroll={hideHoverPreview} onMouseLeave={hideHoverPreview}>
-      {error ? <p className="conversation-map-status" role="alert">{error}</p> : !layout ? <p className="conversation-map-status" role="status">{loading ? '正在读取地图…' : ''}</p> : !layout.nodes.length ? <p className="conversation-map-status">暂无消息</p> : <div className="conversation-map-stage"><div className={`conversation-map-canvas map-annotated ${query.trim() && !searching && !searchError ? 'searching' : ''}`} style={{ width: layout.width, height: layout.height }}>
+      {error ? <p className="conversation-map-status" role="alert">{error}</p> : !layout ? <p className="conversation-map-status" role="status">{loading ? '正在读取地图…' : ''}</p> : !layout.nodes.length ? <p className="conversation-map-status">暂无消息</p> : <div className="conversation-map-stage"><div className={`conversation-map-canvas map-annotated ${marked ? 'map-labeled' : ''} ${query.trim() && !searching && !searchError ? 'searching' : ''}`} style={{ width: layout.width, height: layout.height }}>
         <svg width={layout.width} height={layout.height} aria-hidden="true">
           {layout.edges.map(edge => <path key={edge.id} className={points?.get(edge.id)?.streamId === data?.rootStreamId ? 'map-trunk' : undefined} d={edge.path}/>)}
           {layout.forks.map(fork => <circle key={'fork-' + fork.id} className={points?.get(fork.id)?.streamId === data?.rootStreamId ? 'map-trunk' : undefined} cx={fork.x} cy={fork.y} r={2.5}/>)}
@@ -218,6 +256,9 @@ export function ConversationMap({ sessionId, open, selectedId, searchHost, onClo
         {discussions.map(group => {
           const { first, label, messageIds } = group;
           const single = messageIds.length === 1;
+          const start = annotations.compact!.points.get(first.id)!;
+          const end = annotations.compact!.points.get(messageIds.at(-1)!)!;
+          const compactTop = start.y - inkHeight(start) / 2;
           const expanded = single || annotations.expanded.has(first.id) || selectedGroup === first.id;
           const toggle = () => {
             hideHoverPreview();
@@ -238,10 +279,16 @@ export function ConversationMap({ sessionId, open, selectedId, searchHost, onClo
             }
           };
           return <div key={first.id} className="map-discussion" data-depth={Math.min(group.depth, 3)}
+            style={{
+              '--bar-left': first.x + 'px', '--bar-top': group.top + 'px', '--bar-height': group.height + 'px',
+              '--label-top': first.y + label.top + 'px',
+              '--compact-left': start.x + 'px', '--compact-top': compactTop + 'px',
+              '--compact-height': end.y + inkHeight(end) / 2 - compactTop + 'px',
+              '--compact-label-top': start.y + label.top + 'px',
+            } as CSSProperties}
             data-search-match={messageIds.some(id => matches.has(id)) || undefined}>
-            {!single && <button {...common} inert={!marked || expanded} className="map-group-bar" tabIndex={-1} aria-current={selectedId && messageIds.includes(selectedId) ? 'location' : undefined}
-              style={{ left: first.x, top: group.top, height: group.height }}><span>{messageIds.length}</span></button>}
-            <button {...common} inert={!marked} className="map-question" style={{ left: first.x + 13, top: first.y + label.top, width: label.width, fontFamily: labelFont }}>
+            {!single && <button {...common} inert={!marked || expanded} className="map-group-bar" tabIndex={-1} aria-current={selectedId && messageIds.includes(selectedId) ? 'location' : undefined}><span>{messageIds.length}</span></button>}
+            <button {...common} inert={!marked} className="map-question" style={{ width: label.width, fontFamily: labelFont }}>
               {label.lines.join('\n')}
             </button>
           </div>;

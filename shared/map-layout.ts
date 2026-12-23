@@ -1,4 +1,4 @@
-import { isMapPair, type ConversationMapData, type MapDiscussion, type MapMessage, type MapPoint } from './conversation-map';
+import type { ConversationMapData, MapDiscussion, MapMessage, MapPoint } from './conversation-map';
 
 type Measure = (text: string, main: boolean) => number;
 const labelWidth = 98, lineHeight = 14;
@@ -40,7 +40,7 @@ function wrap(text: string, width: (s: string) => number) {
   return [...lines, line];
 }
 
-export function layoutConversationMap(data: ConversationMapData) {
+export function layoutConversationMap(data: ConversationMapData, annotations?: { groups: MapDiscussion[]; measure: Measure }) {
   const tracks = new Map<string, Track>(), children = new Map<string, string[]>();
   const points = new Map<string, MapPoint>(), bends = new Map<string, number>();
   for (const m of data.messages) {
@@ -55,18 +55,21 @@ export function layoutConversationMap(data: ConversationMapData) {
     if (!children.has(parentMessageId)) children.set(parentMessageId, []);
     children.get(parentMessageId)!.push(anchor.stream_id);
   }
-  // Reserve two text lines at each possible unit start. Neither model output
-  // nor toggling a group can change a point, an edge or the canvas dimensions.
-  const labels = new Map<string, { center: number; top: number; bottom: number; depth: number }>();
-  for (const { ids } of tracks.values()) {
-    for (const [i, id] of ids.entries()) {
-      const node = points.get(id)!;
-      if (isMapPair(points.get(ids[i - 1]), node)) continue;
-      const next = points.get(ids[i + 1]);
-      const center = next && isMapPair(node, next) && !children.has(id) ? 10 : 0;
-      labels.set(id, { center, top: center - lineHeight, bottom: center + lineHeight, depth: 0 });
+  // The same packing algorithm serves both modes. Only actual titles take up
+  // space, and only after the entire set of annotations has arrived.
+  const labels = new Map<string, { lines: string[]; width: number; top: number; bottom: number }>();
+  if (annotations) {
+    for (const { messageIds, question } of annotations.groups) {
+      const id = messageIds[0], main = points.get(id)!.streamId === data.rootStreamId;
+      const width = (text: string) => annotations.measure(text, main);
+      const lines = wrap(question, width);
+      const center = messageIds.length > 1 && !children.has(id) ? 10 : 0;
+      const half = lineHeight * lines.length / 2;
+      labels.set(id, { lines, width: Math.ceil(Math.max(...lines.map(width))) + 2, top: center - half, bottom: center + half });
     }
   }
+  const compact = !labels.size;
+  const forkGap = compact ? 18 : 24;
 
   function pack(spacing: number) {
     // Process the continuation before side branches, then later forks before
@@ -89,7 +92,7 @@ export function layoutConversationMap(data: ConversationMapData) {
       const parent = track.parent && points.get(track.parent);
       const start = parent ? bends.get(parent.id)! : 0;
       const { ids } = track;
-      let y = parent ? start + 24 : 24;
+      let y = parent ? start + forkGap : 24;
       if (parent) track.depth = tracks.get(parent.streamId)!.depth + 1;
       for (const [index, id] of ids.entries()) {
         points.get(id)!.y = y;
@@ -101,19 +104,19 @@ export function layoutConversationMap(data: ConversationMapData) {
           for (let i = forks.length - 1; i >= 0; i--) queue.push(forks[i]);
           const bend = y + Math.ceil((bottom + 5) / band) * band;
           bends.set(id, bend);
-          y = bend + 24;
+          y = bend + forkGap;
           // Adjacent fans compete for the same horizontal space. Allow one
           // to pass below the other, without stretching a question/reply pair.
           if (forks.length > 1 && labels.has(next) && (children.has(next) || children.has(ids[index + 2]))) {
             y += spacing;
           }
         } else {
-          y += labels.has(next) ? Math.max(28, bottom + space + 6) : points.get(id)!.kind === 'assistant' ? 28 : 20;
+          y += labels.has(next) ? Math.max(28, bottom + space + 6) : points.get(id)!.kind === 'assistant' ? (compact ? 24 : 28) : 20;
         }
       }
       const last = ids.at(-1)!, end = points.get(last)!.y + Math.max(10, labels.get(last)?.bottom ?? 0);
       const extent = Math.max(end, (bends.get(last) ?? 0) + 3);
-      const x = parent ? Math.max(parent.x + 44, range(start - 2, extent + 3) + 16) : 24;
+      const x = parent ? Math.max(parent.x + (compact ? 34 : 44), range(start - 2, extent + 3) + (compact ? 22 : 16)) : 24;
       range(start - 2, extent + 3, x + 10);
       height = Math.max(height, extent);
       width = Math.max(width, x + 10);
@@ -121,8 +124,7 @@ export function layoutConversationMap(data: ConversationMapData) {
         const p = points.get(id)!, label = labels.get(id);
         p.x = x;
         if (label) {
-          label.depth = track.depth;
-          const edge = x + 13 + labelWidth + 2;
+          const edge = x + 13 + label.width;
           range(p.y + label.top - 3, p.y + label.bottom + 3, edge);
           width = Math.max(width, edge);
         }
@@ -132,7 +134,7 @@ export function layoutConversationMap(data: ConversationMapData) {
   }
 
   // Compare a bounded number of layouts.
-  const candidates = [0, 48, 104, 160];
+  const candidates = compact ? [] : [0, 48, 104, 160];
   let best = 0, score = Infinity;
   for (const spacing of candidates) {
     const size = pack(spacing);
@@ -149,18 +151,11 @@ export function layoutConversationMap(data: ConversationMapData) {
     return [{ id: node.id, path }];
   });
   const forks = [...bends].map(([id, y]) => ({ id, x: points.get(id)!.x, y }));
-  return { nodes, points, edges, width: width + 24, height: height + 22, labels, forks };
-}
-
-export function placeDiscussions(layout: ReturnType<typeof layoutConversationMap>, groups: MapDiscussion[], measure: Measure) {
-  return groups.map(group => {
-    const first = layout.points.get(group.messageIds[0])!, last = layout.points.get(group.messageIds.at(-1)!)!;
-    const { center, depth } = layout.labels.get(first.id)!;
-    const width = (s: string) => measure(s, depth === 0);
-    const lines = wrap(group.question, width);
-    const label = { lines, width: Math.ceil(Math.max(...lines.map(width))) + 2,
-      top: center - lineHeight * lines.length / 2, bottom: center + lineHeight * lines.length / 2 };
+  const discussions = (annotations?.groups ?? []).map(group => {
+    const first = points.get(group.messageIds[0])!, last = points.get(group.messageIds.at(-1)!)!;
+    const label = labels.get(first.id)!;
     const top = first.y - inkHeight(first) / 2;
-    return { ...group, first, label, top, height: last.y + inkHeight(last) / 2 - top, depth };
+    return { ...group, first, label, top, height: last.y + inkHeight(last) / 2 - top, depth: tracks.get(first.streamId)!.depth };
   });
+  return { nodes, points, edges, width: width + (compact ? 14 : 24), height: height + 22, discussions, forks };
 }

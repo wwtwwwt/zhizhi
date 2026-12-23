@@ -1,3 +1,4 @@
+import { annotateMap } from './map-annotations';
 import { memoryMainUpdateSchema, memoryUpdateSchema } from './memory-schema';
 import { validateParameters } from '../shared/models';
 import { withNetwork, nodeNetwork, type ProxyMode } from './network';
@@ -26,6 +27,7 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
   const app = express();
   const updates = new UpdateChecker(store, options.releaseVersion);
   const active = new Map<string, AbortController>();
+  const mapTasks = new Map<AbortController, string>();
   const activeDrafts = new Map<string, () => string>();
   const requestTraces=new RequestTraceCache();
   const modelImports = new ModelImportCache(options.readModelImports);
@@ -140,10 +142,24 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
   app.get('/api/sessions', (_req, res) => res.json(store.sessions()));
   app.get('/api/sessions/:id/map', (req, res) => res.json(store.conversationMap(idParam(req))));
+  app.post('/api/sessions/:id/map/annotations', async (req, res) => {
+    const { modelId, revision } = z.object({ modelId: z.string().trim().min(1).max(100), revision: z.string().length(64) }).parse(req.body);
+    const sid = idParam(req), task = new AbortController();
+    mapTasks.set(task, sid);
+    const close = () => task.abort();
+    res.once('close', close);
+    try {
+      const groups = await annotateMap(store, sid, modelId, revision, task.signal);
+      res.set('Cache-Control', 'no-store').json({ groups });
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw new AppError(502, 'MAP_ANNOTATION_FAILED', task.signal.aborted ? '标记已停止' : '无法生成地图标记，请检查模型连接与参数');
+    } finally { mapTasks.delete(task); res.off('close', close); }
+  });
   app.get('/api/sessions/:id/map/search', (req, res) => { const { q } = z.object({ q: z.string().trim().max(200) }).parse(req.query); res.json(store.searchConversationMap(idParam(req), q)); });
   app.post('/api/sessions', (req, res) => res.json(store.createSession(z.object({ title: z.string().trim().min(1).max(120).optional() }).parse(req.body).title)));
   app.patch('/api/sessions/:id', (req, res) => { store.need('sessions', idParam(req)); const { title } = z.object({ title: z.string().trim().min(1).max(120) }).parse(req.body); store.run('UPDATE sessions SET title=? WHERE id=?', title, idParam(req)); res.json({ ok: true }); });
-  app.delete('/api/sessions/:id', (req, res) => { const sid = idParam(req); store.need('sessions', sid); for (const g of store.all('SELECT g.id FROM generations g JOIN streams s ON s.id=g.stream_id WHERE s.session_id=?', sid)) active.get(g.id)?.abort(); store.tx(() => store.run('DELETE FROM sessions WHERE id=?', sid)); res.json({ ok: true }); });
+  app.delete('/api/sessions/:id', (req, res) => { const sid = idParam(req); store.need('sessions', sid); for (const [task, id] of mapTasks) if (sid === id) task.abort(); for (const g of store.all('SELECT g.id FROM generations g JOIN streams s ON s.id=g.stream_id WHERE s.session_id=?', sid)) active.get(g.id)?.abort(); store.tx(() => store.run('DELETE FROM sessions WHERE id=?', sid)); res.json({ ok: true }); });
   app.get('/api/streams/:id', (req, res) => res.json(store.stream(idParam(req))));
   app.get('/api/messages/:id/requests/status', (req, res) => {
     const { generation_id: id } = store.need('messages', idParam(req));
@@ -175,6 +191,7 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
   app.delete('/api/storage', (req,res) => {
     z.object({confirm:z.literal('DELETE_ALL_DATA')}).parse(req.body);
     for(const controller of active.values()) controller.abort('deleted');
+    for (const task of mapTasks.keys()) task.abort();
     const result=store.clearData();requestTraces.clear();res.json(result);
   });
   app.get('/api/folders', (_req,res) => res.json(store.folders()));

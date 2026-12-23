@@ -184,10 +184,11 @@ export class Store {
     }
     return hits;
   }
-  conversationMap(sessionId: string): ConversationMapData {
+  conversationMap(sessionId: string, includeEnd = false): ConversationMapData {
     this.need('sessions', sessionId);
     const root = this.one("SELECT id FROM streams WHERE session_id=? AND kind='root'", sessionId)!;
     const result: ConversationMapData = { rootStreamId: root.id, messages: [], branches: [] };
+    const revision = createHash('sha256');
     const pending = [{ streamId: root.id as string, parentId: null as string | null, note: false }];
     const visited = new Set<string>();
     for (let index = 0; index < pending.length; index++) {
@@ -198,7 +199,10 @@ export class Store {
       const messages = this.all("SELECT * FROM messages WHERE stream_id=? AND status!='deleted' ORDER BY ordinal", stream.streamId);
       for (const message of messages) {
         const slots = this.visibleSlots(message.id);
-        result.messages.push({ id: message.id, streamId: stream.streamId, parentId: previous, role: message.role, kind: message.document_name ? 'document' : stream.note && message.ordinal === 0 && message.role === 'user' ? 'note' : message.role === 'assistant' ? 'assistant' : 'user', status: message.status, preview: this.mapMessageText(message).slice(0, 1200) } as MapMessage);
+        const text = this.mapMessageText(message);
+        const preview = includeEnd && text.length > 1200 ? text.slice(0, 900) + '…' + text.slice(-300) : text.slice(0, 1200);
+        revision.update(JSON.stringify([message.id, message.status, slots.map(s => s.active_node_id)]));
+        result.messages.push({ id: message.id, streamId: stream.streamId, parentId: previous, role: message.role, kind: message.document_name ? 'document' : stream.note && message.ordinal === 0 && message.role === 'user' ? 'note' : message.role === 'assistant' ? 'assistant' : 'user', status: message.status, length: text.length, preview } as MapMessage);
         previous = message.id;
         for (const slot of slots) {
           const branches = this.all('SELECT * FROM branches WHERE source_node_id=? ORDER BY created_at,id', slot.active_node_id);
@@ -209,6 +213,7 @@ export class Store {
         }
       }
     }
+    result.revision = revision.update(JSON.stringify(result.branches)).digest('hex');
     return result;
   }
   stream(streamId: string): Stream {

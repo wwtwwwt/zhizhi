@@ -1,8 +1,9 @@
 import type { Anchor, Role, Status } from './types';
 
-export type MapMessage = { id: string; streamId: string; parentId: string | null; role: Role; kind: 'user' | 'assistant' | 'note' | 'document'; status: Status; preview: string };
+export type MapDiscussion = { messageIds: string[]; question: string; answer: string };
+export type MapMessage = { length?: number; id: string; streamId: string; parentId: string | null; role: Role; kind: 'user' | 'assistant' | 'note' | 'document'; status: Status; preview: string };
 export type MapBranch = { anchor: Anchor; parentMessageId: string; parentStreamId: string };
-export type ConversationMapData = { rootStreamId: string; messages: MapMessage[]; branches: MapBranch[] };
+export type ConversationMapData = { revision?: string; rootStreamId: string; messages: MapMessage[]; branches: MapBranch[] };
 export type MapPoint = MapMessage & { x: number; y: number };
 export type MapSearchHit = { messageId: string; excerpt: string; slotId?: string; nodeId?: string; quote?: boolean };
 

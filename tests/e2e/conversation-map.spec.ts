@@ -199,3 +199,81 @@ test('map panel opens below topbar, previews dots and navigates root and nested 
   await toggle.click();
   await expect(panel).toBeHidden();
 });
+
+test('AI markers are opt-in, use the current composer, expand in place and reveal search hits', async ({ page, request }) => {
+  const session = await (await request.post('/api/sessions', { data: { title: '标记测试' } })).json();
+  await request.put('/api/settings', { data: { fakeDelay: 0 } });
+  const generation = await (await request.post(`/api/streams/${session.root_stream_id}/messages`, {
+    data: { text: '定位标记问题', modelId: 'fake', requestId: randomUUID() }
+  })).json();
+  await (await request.get(`/api/generations/${generation.generationId}/events`)).text();
+  const modelName = `地图模拟接口-${randomUUID().slice(0, 8)}`;
+  const model = await (await request.post('/api/models', { data: {
+    name: modelName, baseUrl: 'http://127.0.0.1:1/v1', model: 'stub-model', supportsImages: false,
+    apiType: 'chat', parameters: []
+  } })).json();
+  expect(model.id).toBeTruthy();
+  const calls: string[] = [];
+  await page.route('**/map/annotations', async route => {
+    calls.push(route.request().postDataJSON().modelId);
+    await route.fulfill({ json: { groups: [{ messageIds: [generation.questionMessageId, generation.messageId], question: '如何定位？', answer: '使用搜索。' }] } });
+  });
+  await page.goto('/');
+  await page.evaluate(id => localStorage.setItem('lastSession', id), session.id);
+  await page.reload();
+  await page.getByRole('button', { name: '切换模型' }).click();
+  await page.getByRole('menuitemradio', { name: modelName, exact: true }).click();
+  const toggle = page.getByRole('button', { name: '对话地图', exact: true });
+  const mark = page.getByRole('button', { name: 'AI 标记' });
+  const group = page.locator('.map-group-bar');
+  const dots = page.locator('.conversation-map-node');
+  const question = page.locator('.map-question');
+  await toggle.click();
+  await expect(dots).toHaveCount(2);
+  await expect(question).toHaveCount(0);
+  expect(calls).toEqual([]);
+  await mark.click();
+  await expect(group).toHaveText('2');
+  expect(calls).toEqual([model.id]);
+  await expect(dots).toHaveCount(0);
+  await expect(question).toHaveText('如何定位？');
+  const canvas = page.locator('.conversation-map-canvas');
+  const box = await canvas.boundingBox();
+  await group.hover();
+  await expect(page.getByRole('tooltip')).toContainText('使用搜索。');
+  await group.click();
+  await expect(dots).toHaveCount(2);
+  expect(await canvas.boundingBox()).toEqual(box);
+  await question.click();
+  await expect(dots).toHaveCount(0);
+  await page.getByRole('searchbox', { name: '搜索对话地图' }).fill('定位标记问题');
+  await expect(page.locator('.map-search-current')).toBeVisible();
+  await expect(page.locator('.map-message-detail')).toContainText('定位标记问题');
+  await mark.click();
+  await expect(question).toHaveCount(0);
+  await mark.click();
+  await expect(question).toHaveCount(1);
+  expect(calls).toHaveLength(1);
+  await toggle.click();
+  await toggle.click();
+  await expect(mark).toHaveAttribute('aria-pressed', 'false');
+  await expect(question).toHaveCount(0);
+  expect(calls).toHaveLength(1);
+  await page.route('**/map/annotations', async route => {
+    await new Promise<void>(resolve => setTimeout(resolve, 500));
+    await route.fulfill({ json: { groups: [] } });
+  });
+  await mark.click();
+  await page.getByRole('button', { name: '停止标记' }).click();
+  await expect(mark).toBeEnabled();
+  await expect(mark).toHaveAttribute('aria-pressed', 'false');
+  await expect(dots).toHaveCount(2);
+  await page.route('**/map/annotations', route => route.fulfill({
+    status: 502, json: { error: { message: '模型返回的标记不完整或分组无效，已保留原地图' } }
+  }));
+  await mark.click();
+  await expect(page.getByText('模型返回的标记不完整或分组无效，已保留原地图')).toBeVisible();
+  await expect(mark).toHaveAttribute('aria-pressed', 'false');
+  await expect(dots).toHaveCount(2);
+  await expect(question).toHaveCount(0);
+});

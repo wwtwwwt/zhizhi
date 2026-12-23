@@ -1,6 +1,6 @@
 # 11 · 提示词模板维护与调优手册
 
-更新日期：2026-11-02。实际自然语言以项目根目录 `prompts/` 中的 JSON 为准；本文说明使用位置、变量和修改方法，不维护另一份可执行副本。操作级上下文范围与边界见 [06 · 上下文组织](06-context-and-rewrite.md)。
+更新日期：2026-12-23。提示词原文以项目根目录 `prompts/` 中的 JSON 为准。本文说明模板的使用位置、变量和修改方法。操作级上下文范围与边界见 [06 · 上下文组织](06-context-and-rewrite.md)。
 
 ## 1. 文件与职责
 
@@ -11,7 +11,7 @@
 | `server/prompts.ts` | 替换变量、按角色拼装系统／用户消息 | 是，不包含自然语言模板 |
 | `server/store.ts` | 确定读哪些节点、消息、附件以及何时保存快照 | 是，负责数据范围 |
 | `server/providers/chat.ts`、`protocol.ts` | 将已组装消息转换并发送给Chat Completions／Responses／Messages服务 | 是，不追加隐藏提示词 |
-| `server/providers/agent.ts`、`server/web-search.ts` | 自动模式追加联网系统模板和工具描述，驱动本轮循环 | 是，模板仍以context.json为准 |
+| `server/providers/agent.ts`、`server/web-search.ts`、`server/memory-tools.ts` | 根据本轮设置加入联网和记忆提示词，注册工具并执行循环 | 是，模板来自 context.json |
 | `server/providers/fake.ts` | 固定正文 fixture | 否，不是真实模型提示词 |
 
 模板不决定读取权限。把“参考所有分支”写进 system 不会让模型获得未组装的数据。若要更改范围，必须同步调整 Store 的读取逻辑、文档和验证。
@@ -70,6 +70,24 @@
 - 作为最终一条 user 消息，顺序为“目标原文 → 后代追问 → 仅重写目标的指令”。
 - 读取不到的内容不能靠改这条模板补齐；新变量必须由代码显式提供。
 
+### 联网和记忆
+
+系统提示词说明何时使用工具，工具描述说明如何调用。它们独立于用户自定义的 `replySystem`。
+
+| 生效条件 | 模板 | 作用 |
+|---|---|---|
+| 联网自动模式 | `webSearchSystem` | 判断何时查证、怎样引用原文，以及如何区分查询失败和没有结果 |
+| 联网自动模式 | `webSearchTool`、`webReadTool` | 搜索网页、分段读取正文 |
+| 开启记忆 | `memorySystem` | 根据追问调整讲解，区分用户陈述和模型推测，按需查阅和维护记忆 |
+| 开启记忆 | `memoryIndex` | 以 user 消息提供资料，`{{index}}` 只替换一次，包含常驻记忆全文和本轮主题索引 |
+| 开启记忆 | `memorySearchTool`、`memoryReadTool` | 检索子主题、读取条目和来源 |
+| 普通回复且可写 | `memoryUpdateTool`、`memoryDeleteTool` | 说明写入所需字段、版本号和删除范围 |
+| 开启记忆并结合追问重新回答 | `memoryReadOnly` | 追加到记忆系统提示词，候选改写时不提供写入和删除工具 |
+
+例如，用户问“这一步为什么可以换元”，回答应补上换元的理由。仅凭这次追问，无法判断用户是否学过积分。记录学习进展时要保留具体依据，用户纠正后应修正原记录。
+
+[`tests/prompts.test.ts`](../tests/prompts.test.ts) 按 JavaScript 字符串长度检查固定文案。联网最多 280，记忆可写时最多 900，只读时最多 560。两者同时开启时分别检查。测试将 `{{index}}` 替换为空串，不计入记忆正文、主题索引、对话历史或工具参数结构。超出预算会使测试失败，运行时不会截断内容。完整请求的上下文限制见 [16 · 联网工具与轻量循环](16-agent-search.md) 和 [18 · 全局轻量记忆](18-memory.md)。
+
 ## 3. 拼装示例
 
 模型添加引导还使用 `modelCheck`：无变量，仅在用户点击模型检测时作为单条 user 消息发送，不加 replySystem、不携带对话内容、不写入对话历史。检测最多256输出token、60秒，可能产生供应商费用；图片能力由用户配置，不通过额外图片请求检测。
@@ -123,9 +141,9 @@ JSON 语法使用双引号，换行写 `\n`，LaTeX 反斜杠写 `\\`。普通�
 
 - 服务端静态 import JSON。重启 API 后新任务使用新模板；开发 watch 重载后同理。不提供浏览器侧模板编辑或运行时热更新。
 - esbuild 将模板嵌入 Electron 主进程产物；模板不依赖用户电脑上的源码路径，也不额外读取用户数据目录中的提示词文件。
-- 新任务保存已渲染 ChatMessage[]，没有“执行时再加载最新模板”步骤。
+- 新任务保存已渲染的基础对话消息。联网和记忆提示词在执行工具循环时加入，不写入 `generations.context_json`。
 - 已 queued／streaming 任务沿用原输入；停止、失败或中断后不提供重试操作。调优后要发起新问题或新重构，才能对比新版模板。
-- 当前未保存独立模板版本号；追溯实际输入看 generations.context_json，追溯模板文件看 Git 提交。截图或模型自述不能替代请求快照。
+- 对话快照见 `generations.context_json`。查看实际发送的系统提示词和工具描述，可用[请求详情](17-model-usage.md)。模板版本通过 Git 提交追溯。
 
 ## 6. 推荐调优流程
 
@@ -142,12 +160,10 @@ JSON 语法使用双引号，换行写 `\n`，LaTeX 反斜杠写 `\\`。普通�
 
 `fake.json.reasoning` 是模拟端点通过 reasoning_content 输出的固定摘要，不发送给真实模型，也不参与后续上下文。固定正文按 reply／branch／rewrite 和深度选择 fixture。模型 reasoning_effort、temperature、max_tokens 等是请求参数，不是自然语言模板；context_length 仅用于本地预算。
 
-论文导入直接读取arXiv官方HTML，不调用转换模型，不存在转换提示词。联网模板为webSearchSystem、webSearchTool、webReadTool，均在context.json维护：前者仅在自动模式追加到原系统消息之前，说明按需查询、不可信网页和真实来源引用；后两者分别是搜索与分页网页读取的工具描述，无变量。关闭联网不发送这三个模板。没有自动标题生成、知识画像或自动测验的隐藏提示词。
+论文导入直接读取 arXiv 官方 HTML，无需转换提示词。没有自动标题生成、知识画像或自动测验的隐藏提示词。
 
 ## 用户个性化覆盖
 
 replySystem支持设置→系统提示词中的全局覆盖，保存在preferences.replySystem。null使用当前JSON默认模板，字符串（含空字符串）直接作为system内容，不做模板变量替换。每次普通回复组装上下文时读取，作用于主对话与所有分支的后续请求；已发出的请求和历史输出保持原样。rewriteSystem与rewriteRequest仍使用独立模板。恢复默认保存null，因此后续默认模板更新也会生效。
 
 默认replySystem告知模型支持Mermaid，并由模型按解释需要选择使用；使用mermaid围栏。SVG／HTML为无脚本、无外部资源的静态围栏预览。用户已自定义的提示词不会被覆盖，恢复默认后可获得此说明。
-
-记忆模板：memorySystem约束精简常驻主文档与研究子主题分工、模型自由分类、按需读写、事实／推测、证据与合并；memoryIndex仅一个index插槽且一次替换；memoryReadOnly约束重构候选仅可读取；memorySearchTool／memoryReadTool／memoryUpdateTool／memoryDeleteTool为四个内置工具说明。独立于replySystem及用户自定义提示词，不把文件内容提升为系统指令。

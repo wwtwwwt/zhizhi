@@ -43,8 +43,8 @@ memory/
 |---|---|
 | memory_search(query, offset) | 对全部主题做本地关键词包含匹配，8个结果一页；返回ID、revision、摘要及最多3个500字符片段 |
 | memory_read(topicId, entryId?, offset) | topicId="main"读取主正文及来源；UUID读取研究主题／指定条目，返回metadata及JSON内容分页，每页10000字符；带nextOffset和总字符数 |
-| memory_update(...) | topicId="main"用content更新完整主正文，需expectedRevision；新主题要求标题、自由分类、摘要；旧主题要求topicId及expectedRevision。新条目不带ID，替换保留ID，removeEntryIds可合并删除冗余；删除最后一条会删除主题 |
-| memory_delete(topicId, expectedRevision, entryIds?) | main清空主正文；UUID删除主题或指定条目。主文档部分删除使用update改写content |
+| memory_update(...) | 更新常驻记忆时用 `topicId="main"`，`content` 替换全文。新主题需要标题、分类、摘要和至少一条记录。修改已有内容时提供 `topicId` 和 `expectedRevision`。新条目省略 ID，替换时保留原 ID，合并后可用 `removeEntryIds` 移除冗余条目。 |
+| memory_delete(topicId, expectedRevision, entryIds?) | 删除指定条目时，`entryIds` 必须非空。省略或传空数组都会删除整个子主题。删除最后一条记录也会移除主题。`topicId="main"` 清空常驻记忆，局部删除用 `memory_update` 改写全文。 |
 
 工具不接受路径，仅访问主文档及受管理UUID主题文件，拒绝符号链接。新记忆默认自动关联本轮最近的用户消息／附件来源；模型显式给出的对话／节点引用必须属于本轮可见来源或已有读取的记忆，URL必须属于本轮上下文、联网结果或已有记忆，不可编造来源标识。来源带片段，可在删除原聊天后理解其依据。
 

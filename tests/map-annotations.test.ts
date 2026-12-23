@@ -4,9 +4,12 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readSSE } from '../shared/sse';
 import { createApp } from '../server/app';
 import { Store } from '../server/store';
-import { mapUnits, parseDiscussions } from '../server/map-annotations';
+import { mapSnapshot, mapKey } from '../server/map-cache';
+import { withNetwork } from '../server/network';
+import { annotateMap, mapUnits, parseDiscussions } from '../server/map-annotations';
 import { inkHeight, layoutConversationMap } from '../shared/map-layout';
 import type { ConversationMapData, MapMessage } from '../shared/conversation-map';
 
@@ -82,7 +85,7 @@ test.each(['chat','responses','messages'] as const)('manual marking via %s batch
     expect(body.tools).toBeUndefined();
     const input = JSON.parse((body.input || body.messages).at(-1).content);
     received.push(JSON.stringify(input));
-    const text = JSON.stringify({ groups: [{ end: input.length, question: '同一个目标？', answer: '最终结论' }] });
+    const text = received.length === 5 ? 'invalid' : JSON.stringify({ groups: [{ end: input.length, question: '同一个目标？', answer: '最终结论' }] });
     const events = apiType === 'chat' ? [{ choices: [{ delta: { content: text } }] }, '[DONE]']
       : apiType === 'responses' ? [{ type: 'response.output_text.delta', delta: text }, { type: 'response.completed' }]
       : [{ type: 'content_block_delta', delta: { type: 'text_delta', text } }, { type: 'message_stop' }];
@@ -101,9 +104,83 @@ test.each(['chat','responses','messages'] as const)('manual marking via %s batch
     expect(received[1]).toContain('previous');
     expect(store.usage.summary(30).totals.requests).toBe(3);
     expect(store.conversationMap(session.id)).toEqual(data);
+    expect((await (await fetch(url)).json()).annotations).toEqual({ groups: result.groups, pendingIds: [] });
+    expect(await (await mark()).json()).toEqual(result);
+    expect(received).toHaveLength(3);
+    const extra = store.appendQuestion(session.root_stream_id, '新问题', randomUUID());
+    store.run("UPDATE generations SET status='streaming' WHERE id=?", extra.generationId);
+    store.finish(extra.generationId, '新回答');
+    const updated = await (await fetch(url)).json();
+    const stream = await fetch(url + '/annotations', { method: 'POST',
+      headers: { 'content-type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify({ modelId: model.id, revision: updated.revision }) });
+    const events = [];
+    for await (const event of readSSE(stream.body!)) events.push({ name: event.event, value: JSON.parse(event.data) });
+    expect(events.map(e => e.name)).toEqual(['progress', 'progress', 'error']);
+    expect(events[0].value).toMatchObject({ completed: 0, total: 5 });
+    expect(events[1].value).toMatchObject({ completed: 2, total: 5 });
+    expect(events[1].value.activeIds).toEqual(result.groups[0].messageIds.slice(4, 6));
+    expect((await (await fetch(url)).json()).annotations).toEqual(updated.annotations);
+    expect(received).toHaveLength(5);
     const slot = store.stream(session.root_stream_id).messages[1].slots[0];
     store.changeBlock(slot.id, slot.node.id, '已修正');
     expect((await mark()).status).toBe(409);
-    expect(received).toHaveLength(3);
+    expect((await (await fetch(url)).json()).annotations).toBeUndefined();
+    await fetch(url.slice(0, -4), { method: 'DELETE' });
+    expect(store.one('SELECT * FROM settings WHERE key=?', mapKey(session.id))).toBeUndefined();
+    expect(received).toHaveLength(5);
   } finally { server.close(); }
+});
+
+test('restart restores summaries, new branches and appended turns invalidate only directly adjacent groups', async () => {
+  const session = store.createSession();
+  const add = (text: string) => {
+    const g = store.appendQuestion(session.root_stream_id, text, randomUUID());
+    store.run("UPDATE generations SET status='streaming' WHERE id=?", g.generationId);
+    store.finish(g.generationId, '原文' + text);
+    return g;
+  };
+  const mark = (model = 'fake', signal = new AbortController().signal) =>
+    annotateMap(store, session.id, model, store.conversationMap(session.id).revision!, signal);
+  const first = add('第一组');
+  add('保持不变');
+  const third = add('末尾');
+  const groups = await mark();
+  store.db.close();
+  store = new Store(dir);
+  expect(mapSnapshot(store, session.id).data.annotations).toEqual({ groups, pendingIds: [] });
+
+  const source = store.stream(first.streamId).messages[1].slots[0].node;
+  const note = store.createBranch(source.id, 0, 2, '原文', '分支笔记', randomUUID(), 'note');
+  const added = add('追加问题');
+  const { data, kept, pendingIds } = mapSnapshot(store, session.id);
+  expect(data.annotations?.groups).toEqual(groups);
+  expect(kept).toEqual([groups[1]]);
+  const noteId = store.stream(note.streamId).messages[0].id;
+  expect(pendingIds).toEqual([first.questionMessageId, first.messageId, third.questionMessageId,
+    third.messageId, added.questionMessageId, added.messageId, noteId]);
+
+  const model = store.models.save({ name: '增量', provider: 'openai', model: 'stub', baseUrl: 'https://stub.invalid/v1',
+    apiType: 'chat', supportsImages: false, parameters: [] });
+  const run = (ends: number[]) => withNetwork(async (_url, init) => {
+    const input = JSON.parse(JSON.parse(String(init?.body)).messages.at(-1).content);
+    expect(input.map((u: { stream: number }) => u.stream)).toEqual([1, 2, 2, 3]);
+    expect(input.at(-1).quote).toBe('原文');
+    expect(JSON.stringify(input)).not.toContain('保持不变');
+    const text = JSON.stringify({ groups: ends.map(end => ({ end, question: '新问题' + end, answer: '新结论' })) });
+    return new Response('data: ' + JSON.stringify({ choices: [{ delta: { content: text } }] }) + '\n\ndata: [DONE]\n\n',
+      { headers: { 'content-type': 'text/event-stream' } });
+  }, () => mark(model.id));
+  await expect(run([3, 4])).rejects.toThrow('分组无效');
+  await expect(mark(model.id, AbortSignal.abort())).rejects.toThrow();
+  expect(mapSnapshot(store, session.id).data.annotations?.groups).toEqual(groups);
+  const updated = await run([1, 3, 4]);
+  expect(updated[1]).toEqual(groups[1]);
+  expect(updated[2].messageIds).toEqual(pendingIds.slice(2, 6));
+  expect(mapSnapshot(store, session.id).pendingIds).toEqual([]);
+  store.deleteBranch(note.branch!.id);
+  expect(mapSnapshot(store, session.id).data.annotations?.groups).toEqual(updated.slice(0, 3));
+  expect(store.one('SELECT value_json FROM settings WHERE key=?', mapKey(session.id))?.value_json).not.toContain(noteId);
+  store.clearData();
+  expect(store.one('SELECT * FROM settings WHERE key=?', mapKey(session.id))).toBeUndefined();
 });

@@ -8,8 +8,8 @@
 |---|---|
 | GET /health | 本机服务健康状态 |
 | GET／POST /sessions | 获取概览／用可选title新建会话和主流 |
-| GET /sessions/:id/map | 当前可见版本可达的消息树、文本预览、分支路径和 revision，见15 |
-| POST /sessions/:id/map/annotations | 手动标记，提交 modelId、revision，返回 groups 数组，每组含 messageIds、question、answer。版本变化或生成未完成返回 409，断开连接取消 |
+| GET /sessions/:id/map | 当前可见版本可达的消息树、文本预览、分支路径、revision 和已有 annotations（groups 与 pendingIds），见15 |
+| POST /sessions/:id/map/annotations | 手动生成或增量更新，提交 modelId、revision，成功保存并返回 groups。Accept 为 text/event-stream 时发送 progress、complete 或 error，详见15。版本过期、消息未完成或任务冲突返回 409，断开连接取消 |
 | GET /sessions/:id/map/search?q=关键词 | 搜索可见完整正文及分支首节点引用，返回messageId和命中片段；正文块命中附带slotId／nodeId，仅引用命中附带quote=true；q最多200字符 |
 | PATCH／DELETE /sessions/:id | 更新title／停止相关生成并删除会话 |
 | GET／POST /folders、PATCH／DELETE /folders/:id | 查询／创建／重命名／删除分类，删除分类不删除会话 |

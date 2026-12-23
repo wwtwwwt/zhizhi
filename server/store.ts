@@ -1,3 +1,4 @@
+import { pruneMapGroups } from './map-cache';
 import { MemoryRegistry } from './memory';
 import { UsageRegistry, usageSchema } from './usage';
 import { searchConfig } from './search-config';
@@ -184,7 +185,7 @@ export class Store {
     }
     return hits;
   }
-  conversationMap(sessionId: string, includeEnd = false): ConversationMapData {
+  conversationMap(sessionId: string, includeEnd = false, versions?: Map<string, string>): ConversationMapData {
     this.need('sessions', sessionId);
     const root = this.one("SELECT id FROM streams WHERE session_id=? AND kind='root'", sessionId)!;
     const result: ConversationMapData = { rootStreamId: root.id, messages: [], branches: [] };
@@ -201,7 +202,9 @@ export class Store {
         const slots = this.visibleSlots(message.id);
         const text = this.mapMessageText(message);
         const preview = includeEnd && text.length > 1200 ? text.slice(0, 900) + '…' + text.slice(-300) : text.slice(0, 1200);
-        revision.update(JSON.stringify([message.id, message.status, slots.map(s => s.active_node_id)]));
+        const stamp = JSON.stringify([message.id, message.status, slots.map(s => s.active_node_id)]);
+        revision.update(stamp);
+        versions?.set(message.id, stamp);
         result.messages.push({ id: message.id, streamId: stream.streamId, parentId: previous, role: message.role, kind: message.document_name ? 'document' : stream.note && message.ordinal === 0 && message.role === 'user' ? 'note' : message.role === 'assistant' ? 'assistant' : 'user', status: message.status, length: text.length, preview } as MapMessage);
         previous = message.id;
         for (const slot of slots) {
@@ -350,6 +353,7 @@ export class Store {
       // Deleting a branch row alone does not cascade into its stream.
       for (const streamId of [...streamIds].reverse()) this.run('DELETE FROM streams WHERE id=?', streamId);
       this.pruneDeletedResources();
+      pruneMapGroups(this, parent.stream_id);
       this.touch(parent.stream_id);
       return { streamIds, parentStreamId: parent.stream_id };
     });
@@ -384,7 +388,9 @@ export class Store {
       this.run('UPDATE block_slots SET deleted_at=? WHERE message_id=?',now(),messageId);
       this.run("UPDATE messages SET status='deleted',content_markdown='',reasoning_text='' WHERE id=?",messageId);
       this.run('DELETE FROM generations WHERE target_message_id=?',messageId);
-      this.pruneDeletedResources();this.touch(message.stream_id);
+      this.pruneDeletedResources();
+      pruneMapGroups(this, message.stream_id);
+      this.touch(message.stream_id);
       return {streamIds:[...new Set(streamIds)],parentStreamId:message.stream_id};
   }
   private removeEmptyMessage(messageId: string) {
@@ -392,6 +398,7 @@ export class Store {
     if (message && !['queued','streaming','deleted'].includes(message.status) && !this.visibleSlots(messageId).length) {
       this.run("UPDATE messages SET status='deleted',content_markdown='',reasoning_text='' WHERE id=?", messageId);
       this.pruneDeletedResources();
+      pruneMapGroups(this, message.stream_id);
     }
   }
   pruneDeletedResources() {
@@ -509,12 +516,14 @@ export class Store {
           this.run('UPDATE block_slots SET active_node_id=? WHERE id=?',next.id,slotId);
         } else this.run('UPDATE block_slots SET deleted_at=? WHERE id=?', now(), slotId);
         this.pruneDeletedResources();
+        pruneMapGroups(this, message.stream_id, scope === 'history' ? undefined : message.id);
       } else {
         const blocks = splitMarkdown(markdown);
         if (!blocks.length) {
           for (const branch of this.all('SELECT b.id FROM branches b JOIN content_nodes n ON n.id=b.source_node_id WHERE n.slot_id=?', slotId)) streamIds.push(...this.branchTree(branch.id));
           for (const child of [...new Set(streamIds)].reverse()) this.run('DELETE FROM streams WHERE id=?', child);
           this.run('UPDATE block_slots SET deleted_at=? WHERE id=?', now(), slotId); this.pruneDeletedResources();
+          pruneMapGroups(this, message.stream_id, message.id);
           this.removeEmptyMessage(message.id); this.touch(message.stream_id); return { ok: true, streamIds };
         }
         const node = this.need('content_nodes', expected);

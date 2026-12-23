@@ -356,3 +356,58 @@ test('AI markers are opt-in, use the current composer, expand in place and revea
   await expect(dots).toHaveCount(2);
   await expect(question).toHaveCount(0);
 });
+
+test('saved summaries reopen automatically and the update animates only the changed area', async ({ page, request }) => {
+  const session = await (await request.post('/api/sessions', { data: { title: '增量标记' } })).json();
+  await request.put('/api/settings', { data: { fakeDelay: 0 } });
+  const add = async (text: string) => {
+    const result = await (await request.post(`/api/streams/${session.root_stream_id}/messages`, {
+      data: { text, modelId: 'fake', requestId: randomUUID() }
+    })).json();
+    await (await request.get(`/api/generations/${result.generationId}/events`)).text();
+  };
+  await add('第一组');
+  await add('第二组');
+  const toggle = page.getByRole('button', { name: '对话地图', exact: true });
+  const mark = page.getByRole('button', { name: 'AI 标记', exact: true });
+  const update = page.getByRole('button', { name: '更新标记' });
+  const labels = page.locator('.map-question:visible');
+  let calls = 0;
+  page.on('request', r => { if (r.url().endsWith('/map/annotations')) calls++; });
+  await page.goto('/');
+  await page.evaluate(id => localStorage.setItem('lastSession', id), session.id);
+  await page.reload();
+  await toggle.click();
+  await mark.click();
+  await expect(labels).toHaveText(['第一组', '第二组']);
+  await page.reload();
+  await toggle.click();
+  await expect(labels).toHaveText(['第一组', '第二组']);
+  expect(calls).toBe(1);
+  await toggle.click();
+  await add('第三组');
+  await toggle.click();
+  await expect(update).toBeEnabled();
+  await expect(labels).toHaveText(['第一组', '第二组']);
+  await expect(page.locator('.conversation-map-node:visible')).toHaveCount(2);
+  let finish!: () => void;
+  const waiting = new Promise<void>(resolve => { finish = resolve; });
+  await page.route('**/map/annotations', async route => {
+    await waiting;
+    if (!route.request().failure()) await route.continue();
+  }, { times: 1 });
+  await update.click();
+  await expect(labels).toHaveText(['第一组']);
+  await expect(page.locator('[data-processing=active]')).toHaveCount(4);
+  await expect(page.locator('[data-processing=active] span').first()).toHaveCSS('animation-name', 'map-scan');
+  await page.getByRole('button', { name: '停止标记' }).click();
+  await expect(labels).toHaveText(['第一组', '第二组']);
+  finish();
+  await update.click();
+  await expect(labels).toHaveText(['第一组', '第二组', '第三组']);
+  await expect(page.locator('[data-processing]')).toHaveCount(0);
+  await page.reload();
+  await toggle.click();
+  await expect(labels).toHaveText(['第一组', '第二组', '第三组']);
+  expect(calls).toBe(3);
+});

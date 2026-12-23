@@ -1,4 +1,5 @@
 import { annotateMap } from './map-annotations';
+import { mapKey, mapSnapshot } from './map-cache';
 import { memoryMainUpdateSchema, memoryUpdateSchema } from './memory-schema';
 import { validateParameters } from '../shared/models';
 import { withNetwork, nodeNetwork, type ProxyMode } from './network';
@@ -141,25 +142,37 @@ export function createApp(store: Store, options: { networkRequest?: typeof fetch
   });
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
   app.get('/api/sessions', (_req, res) => res.json(store.sessions()));
-  app.get('/api/sessions/:id/map', (req, res) => res.json(store.conversationMap(idParam(req))));
+  app.get('/api/sessions/:id/map', (req, res) => res.set('Cache-Control', 'no-store').json(mapSnapshot(store, idParam(req)).data));
   app.post('/api/sessions/:id/map/annotations', async (req, res) => {
     const { modelId, revision } = z.object({ modelId: z.string().trim().min(1).max(100), revision: z.string().length(64) }).parse(req.body);
     const sid = idParam(req), task = new AbortController();
+    if ([...mapTasks.values()].includes(sid)) throw new AppError(409, 'MAP_BUSY', '这个对话正在生成标记');
     mapTasks.set(task, sid);
     const close = () => task.abort();
     res.once('close', close);
+    const streaming = req.get('accept') === 'text/event-stream';
+    const send = (event: string, data: unknown) => {
+      if (res.destroyed) return;
+      if (!res.headersSent) res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
     try {
-      const groups = await annotateMap(store, sid, modelId, revision, task.signal);
-      res.set('Cache-Control', 'no-store').json({ groups });
+      const groups = await annotateMap(store, sid, modelId, revision, task.signal,
+        streaming ? progress => send('progress', progress) : undefined);
+      if (streaming) { send('complete', { groups }); res.end(); }
+      else res.set('Cache-Control', 'no-store').json({ groups });
     } catch (error) {
-      if (error instanceof AppError) throw error;
-      throw new AppError(502, 'MAP_ANNOTATION_FAILED', task.signal.aborted ? '标记已停止' : '无法生成地图标记，请检查模型连接与参数');
+      if (res.destroyed) return;
+      const failure = error instanceof AppError ? error : new AppError(502, 'MAP_ANNOTATION_FAILED',
+        task.signal.aborted ? '标记已停止' : '无法生成地图标记，请检查模型连接与参数');
+      if (!res.headersSent) throw failure;
+      send('error', { message: failure.message }); res.end();
     } finally { mapTasks.delete(task); res.off('close', close); }
   });
   app.get('/api/sessions/:id/map/search', (req, res) => { const { q } = z.object({ q: z.string().trim().max(200) }).parse(req.query); res.json(store.searchConversationMap(idParam(req), q)); });
   app.post('/api/sessions', (req, res) => res.json(store.createSession(z.object({ title: z.string().trim().min(1).max(120).optional() }).parse(req.body).title)));
   app.patch('/api/sessions/:id', (req, res) => { store.need('sessions', idParam(req)); const { title } = z.object({ title: z.string().trim().min(1).max(120) }).parse(req.body); store.run('UPDATE sessions SET title=? WHERE id=?', title, idParam(req)); res.json({ ok: true }); });
-  app.delete('/api/sessions/:id', (req, res) => { const sid = idParam(req); store.need('sessions', sid); for (const [task, id] of mapTasks) if (sid === id) task.abort(); for (const g of store.all('SELECT g.id FROM generations g JOIN streams s ON s.id=g.stream_id WHERE s.session_id=?', sid)) active.get(g.id)?.abort(); store.tx(() => store.run('DELETE FROM sessions WHERE id=?', sid)); res.json({ ok: true }); });
+  app.delete('/api/sessions/:id', (req, res) => { const sid = idParam(req); store.need('sessions', sid); for (const [task, id] of mapTasks) if (sid === id) task.abort(); for (const g of store.all('SELECT g.id FROM generations g JOIN streams s ON s.id=g.stream_id WHERE s.session_id=?', sid)) active.get(g.id)?.abort(); store.tx(() => { store.run('DELETE FROM settings WHERE key=?', mapKey(sid)); store.run('DELETE FROM sessions WHERE id=?', sid); }); res.json({ ok: true }); });
   app.get('/api/streams/:id', (req, res) => res.json(store.stream(idParam(req))));
   app.get('/api/messages/:id/requests/status', (req, res) => {
     const { generation_id: id } = store.need('messages', idParam(req));

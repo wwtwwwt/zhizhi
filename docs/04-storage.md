@@ -71,3 +71,5 @@ HTML 表格与行内标签通过共享安全 AST 渲染，保留原始源码位�
 全局记忆使用数据目录下模型维护的常驻memory/MEMORY.md及按研究方向自定义分类的topics/主题Markdown文件，不新增表。preferences.memoryEnabled默认false，settings.memory-epoch撤销旧任务访问。文件纳入storageInfo及全量清空，删除聊天独立于记忆，详见[18](18-memory.md)。
 
 消息Token计数复用generations.settings_json.usage保存本轮输入／输出、请求次数及返回完整性，无新表或列；settings_json除模型配置快照外包含这部分运行时元数据。按messages.generation_id读取，删除消息随generation删除，关闭统计同时清除此字段；展示偏好showMessageTokens默认false，详见[17](17-model-usage.md)。
+
+对话地图复用 `settings` 的键值缓存。每个会话的 `map-annotations:<会话 ID>` 保存最后一次成功的分组数组。各组包含消息 ID、标题、短答及由消息状态和活动版本标识计算的指纹。不额外保存原始消息、模型请求或附件。删除消息或分支时清理相关组，删除会话时在同一事务清除对应键。全量清空沿用 settings 清理流程。不新增表或列，详见[15](15-conversation-map.md)。

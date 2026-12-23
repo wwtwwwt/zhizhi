@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import { mapSnapshot, saveMapGroups } from './map-cache';
 import { estimateMessages, modelBudget } from '../shared/models';
 import type { ChatMessage } from '../shared/types';
-import { isMapPair, type ConversationMapData, type MapDiscussion, type MapMessage } from '../shared/conversation-map';
+import { isMapPair, type ConversationMapData, type MapDiscussion, type MapMessage, type MapProgress } from '../shared/conversation-map';
 import { renderPrompt } from './prompts';
 import { streamChat } from './providers/chat';
 import { AppError, type Store } from './store';
@@ -59,17 +60,40 @@ function excerpt(text: string, length: number) {
   return trimmed.slice(0, length - tail).replace(/[\uD800-\uDBFF]$/, '') + '…' + trimmed.slice(-tail).replace(/^[\uDC00-\uDFFF]/, '');
 }
 
-export async function annotateMap(store: Store, sessionId: string, modelId: string, revision: string, signal: AbortSignal) {
-  const snapshot = (includeEnd = false) => {
-    const data = store.conversationMap(sessionId, includeEnd);
-    if (data.revision !== revision) throw new AppError(409, 'MAP_CHANGED', '对话内容已变化，请重新标记');
-    return data;
+export async function annotateMap(store: Store, sessionId: string, modelId: string, revision: string,
+  signal: AbortSignal, progress?: (value: MapProgress) => void) {
+  const { data, versions, pendingIds, kept, positions } = mapSnapshot(store, sessionId, true);
+  const check = (current: ConversationMapData) => {
+    if (current.revision !== revision) throw new AppError(409, 'MAP_CHANGED', '对话内容已变化，请重新标记');
   };
-  const data = snapshot(true);
+  check(data);
   if (!data.messages.length || data.messages.some(m => m.status === 'queued' || m.status === 'streaming')) {
     throw new AppError(409, 'MAP_NOT_READY', '请等待对话生成完成后再标记');
   }
-  const units = mapUnits(data);
+  if (!pendingIds.length) return kept;
+  const pending = new Set(pendingIds);
+  // Give disjoint spans distinct path numbers even if they share a stream.
+  // This prevents a model group from bridging a preserved discussion.
+  const units: Unit[] = [];
+  let segment = 0, previous: Unit | undefined;
+  for (const unit of mapUnits(data)) {
+    if (!unit.members.some(m => pending.has(m.id))) { previous = undefined; continue; }
+    if (previous?.stream !== unit.stream) segment++;
+    units.push({ ...unit, stream: segment });
+    previous = unit;
+  }
+  const changed = await summarize(store, modelId, units, signal, progress);
+  signal.throwIfAborted();
+  check(store.conversationMap(sessionId));
+  const groups = kept.concat(changed).sort((a, b) => positions.get(a.messageIds[0])! - positions.get(b.messageIds[0])!);
+  const ids = groups.flatMap(group => group.messageIds);
+  if (ids.length !== data.messages.length || ids.some((id, i) => id !== data.messages[i].id)) throw invalid();
+  saveMapGroups(store, sessionId, groups, versions);
+  return groups;
+}
+
+async function summarize(store: Store, modelId: string, units: Unit[], signal: AbortSignal,
+  progress?: (value: MapProgress) => void) {
   const model = store.models.get(modelId);
   if (model.provider === 'fake') {
     return units.map(({ members }) => ({
@@ -89,6 +113,7 @@ export async function annotateMap(store: Store, sessionId: string, modelId: stri
     signal.throwIfAborted();
     // Reconsider just the previous group's summary across a batch boundary.
     // Its entire membership stays together even if the batches are merged.
+    const start = cursor;
     const batch: Unit[] = [];
     const inputs: object[] = [];
     const current = units[cursor];
@@ -117,6 +142,7 @@ export async function annotateMap(store: Store, sessionId: string, modelId: stri
       batch.push(unit); inputs.push(entry); cursor++;
     }
     if (batch.length === carry) throw new AppError(400, 'MAP_CONTEXT_LIMIT', '模型上下文可用空间不足，请调整上下文或输出上限');
+    progress?.({ completed: start, total: units.length, activeIds: batch.slice(carry).flatMap(unit => unit.members.map(m => m.id)) });
     let raw = '';
     for await (const part of streamChat({
       messages: prompt(inputs), settings: { modelConfig: model }, apiKey: key, signal,
@@ -133,6 +159,5 @@ export async function annotateMap(store: Store, sessionId: string, modelId: stri
     }
     results.push(...groups);
   }
-  snapshot();
   return results;
 }
